@@ -1,6 +1,6 @@
 import { User, Calendar, ShieldQuestion, Tag, Clock, Megaphone, Wand2 } from "lucide-react";
 import { Offer } from "@/lib/types";
-import { describeDurationChoice, EDIT_OPTIONS, USAGE_OPTIONS } from "@/lib/licenseTerms";
+import { describeDurationChoice, EDIT_OPTIONS, licenseDetailLines, USAGE_OPTIONS } from "@/lib/licenseTerms";
 import { formatPrice } from "@/lib/price";
 
 /**
@@ -32,6 +32,17 @@ export function LicenseDetails({ offer, brandLabel = "Licensed To" }: { offer: O
             value={EDIT_OPTIONS.find((o) => o.value === license.edits)?.label ?? license.edits}
           />
         </div>
+      )}
+
+      {license && (
+        <dl className="divide-y divide-border rounded-lg border border-border">
+          {licenseDetailLines(license).map((line) => (
+            <div key={line.label} className="grid grid-cols-1 gap-1 px-4 py-3 sm:grid-cols-3 sm:gap-4">
+              <dt className="text-xs font-semibold uppercase tracking-wide text-text-secondary">{line.label}</dt>
+              <dd className="text-sm text-text-primary [overflow-wrap:anywhere] sm:col-span-2">{line.value}</dd>
+            </div>
+          ))}
+        </dl>
       )}
 
       <div>

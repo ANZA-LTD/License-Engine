@@ -77,6 +77,10 @@ flowchart LR
 | Signed Nostr license event after payment | ⚠️ | A receipt accepted by the configured trust policy can trigger one linked license event through the existing outbox. This policy and provider compatibility still require real-endpoint staging validation. |
 | Optional checkout provider | ✅ | An operator can add other payment methods through a checkout provider script (`NEXT_PUBLIC_CHECKOUT_PROVIDER_URL`). Its payment service reports settled payments to the engine service-to-service, and the engine signs the license. |
 | Optional signer provider | ✅ | An operator can add a signer (`NEXT_PUBLIC_SIGNER_PROVIDER_URL`) exposing NIP-07-style calls and its own sign-in UI. Without it, Studio uses NIP-07 extensions. |
+| Detailed license terms | ✅ | Beyond duration, usage and edits, a creator can set territory, exclusivity (category or full, with a period), ads through their own account, required credit, approval before publishing, restricted categories, uncleared third-party elements and special conditions. All are signed in `terms.license`; absent fields keep their protective defaults. While a brand holds full exclusivity, the same video cannot be offered again. |
+| Revisions and removal | ✅ | A creator revises an offer by publishing a new one with `terms.supersedes`; publishing takes the old offer down and links the two. A removed offer leaves the marketplace and the creator's library, and its link shows only that it is gone (and its replacement). The record is never deleted. |
+| Optional rights declaration | ✅ | An operator can require creators to read and confirm a declaration on every offer (`NEXT_PUBLIC_OFFER_DECLARATION_URL`, `OFFER_DECLARATION_VERSION`, `OFFER_DECLARATION_SHA256`). The confirmation is signed into the offer. |
+| Buyer acceptance digest | ✅ | A checkout provider can pass `acceptanceDigest` with its payment attestation; the engine writes it into the signed license event as `acceptance_sha256`, tying the license to the buyer's signed acceptance held by that provider. |
 
 ## Why this matters
 

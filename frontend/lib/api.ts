@@ -11,7 +11,7 @@ import {
   VideoRegistrationInput,
   VideoRecord,
 } from "./types";
-import { LicenseDuration, LicenseScope, nameForTerms, toSignedDuration } from "./licenseTerms";
+import { DeclarationConfirmation, LicenseDuration, LicenseScope, cleanLicense, nameForTerms, toSignedDuration } from "./licenseTerms";
 import { sha256Hex, signHttpAuthorization, signOfferEvent } from "./nostr";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3000/api";
@@ -28,9 +28,13 @@ type BackendOffer = {
     lightning_address?: string;
     duration: LicenseDuration;
     license?: LicenseScope;
+    declaration?: DeclarationConfirmation;
+    supersedes?: string;
   };
   status: "draft" | "publishing" | "published" | "licensing" | "licensed" | "withdrawn";
   withdrawn_at?: number;
+  withdrawn_reason?: Offer["withdrawnReason"];
+  superseded_by?: string | null;
   event_id: string | null;
   license_event_id?: string;
   licensed_at?: string | number;
@@ -86,15 +90,28 @@ async function offerDraftFrom(payload: CreateOfferPayload) {
     // The curated choices and the day count the license end date comes from
     // are signed together; the backend rejects them if they disagree.
     usage_rights: payload.licenseDescription.trim(), duration: toSignedDuration(payload.license.duration),
-    license: payload.license,
+    license: cleanLicense(payload.license),
     ...(lightningAddress ? { lightning_address: lightningAddress } : {}),
+    ...(payload.declaration ? { declaration: payload.declaration } : {}),
+    ...(payload.supersedes ? { supersedes: payload.supersedes } : {}),
   };
   if (payload.videoId) return { ...base, video_id: payload.videoId };
   const content_url = payload.contentUrl.trim();
   return { ...base, content_url, content_sha256: await sha256Hex(content_url) };
 }
 function fromBackend(offer: BackendOffer): Offer {
-  return { offerId: offer.id, title: offer.terms.title || "Untitled Content", description: offer.terms.description || offer.terms.usage_rights,
+  // Anyone but the creator gets only the stub of a taken-down offer.
+  if (!offer.terms) {
+    return { offerId: offer.id, title: "Offer no longer available", description: "", contentUrl: "", brandName: "",
+      priceSats: null, price: null, licenseName: "", license: null, licenseDuration: { type: "perpetual" },
+      licenseDescription: "", status: "WITHDRAWN", unavailable: true, nostrEventId: "", creatorHandle: "", creatorPubkey: "",
+      ...(offer.withdrawn_at ? { withdrawnAt: offer.withdrawn_at } : {}),
+      ...(offer.superseded_by ? { supersededBy: offer.superseded_by } : {}) };
+  }
+  return {
+    ...(offer.withdrawn_reason ? { withdrawnReason: offer.withdrawn_reason } : {}),
+    ...(offer.superseded_by ? { supersededBy: offer.superseded_by } : {}),
+    ...(offer.terms.supersedes ? { supersedes: offer.terms.supersedes } : {}), offerId: offer.id, title: offer.terms.title || "Untitled Content", description: offer.terms.description || offer.terms.usage_rights,
     contentUrl: offer.terms.content_url, preview_url: offer.preview_url, thumbnail_url: offer.thumbnail_url, brandName: offer.terms.brand,
     priceSats: offer.terms.amount_sats ?? null, price: offer.terms.price ?? null,
     creatorLightningAddress: offer.terms.lightning_address,
@@ -155,8 +172,8 @@ export async function publishOffer(offerId: string): Promise<CreateOfferResponse
  * link says it was taken down. A signed offer cannot be edited, so to change
  * it the creator publishes a new offer (see the "Revise & republish" flow).
  */
-export async function withdrawOffer(offerId: string): Promise<void> {
-  await signedRequest<BackendOffer>("POST", `/offers/${offerId}/withdraw`);
+export async function withdrawOffer(offerId: string, reason?: Offer["withdrawnReason"]): Promise<void> {
+  await signedRequest<BackendOffer>("POST", `/offers/${offerId}/withdraw`, reason ? { reason } : undefined);
 }
 
 // ---------------------------------------------------------------------------

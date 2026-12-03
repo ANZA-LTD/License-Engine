@@ -89,7 +89,7 @@
         },
         {
           "name": "Read an offer; private drafts require creator authorization",
-          "description": "",
+          "description": "A taken-down offer read by anyone but its creator returns only its id, status, withdrawal time and the newer offer that replaced it (superseded_by), if any.",
           "request": {
             "method": "GET",
             "header": [],
@@ -149,7 +149,7 @@
         },
         {
           "name": "Take a published offer down so brands can no longer find or purchase it",
-          "description": "Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer instead.",
+          "description": "Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer with terms.supersedes set to this offer instead; publishing it takes this offer down and links the two. The optional body records why.",
           "request": {
             "method": "POST",
             "header": [
@@ -163,8 +163,22 @@
                 "key": "Authorization",
                 "value": "Nostr {{signedNip98Event}}",
                 "type": "text"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
               }
             ],
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
             "url": {
               "raw": "{{baseUrl}}/api/offers/:id/withdraw",
               "variable": [

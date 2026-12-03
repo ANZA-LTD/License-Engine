@@ -113,6 +113,22 @@ function readRateUrl(env) {
   return url.href;
 }
 
+// An optional rights declaration creators confirm on every new offer. The
+// deployment publishes the text; the engine checks only that the confirmation
+// in the signed terms names its current version and SHA-256.
+function readOfferDeclaration(env) {
+  const version = env.OFFER_DECLARATION_VERSION?.trim() || null;
+  const sha256 = env.OFFER_DECLARATION_SHA256?.trim().toLowerCase() || null;
+  if (!version && !sha256) return null;
+  if (!version || !sha256) throw new Error('Set both OFFER_DECLARATION_VERSION and OFFER_DECLARATION_SHA256');
+  if (!/^[0-9]{1,4}(\.[0-9]{1,4}){0,2}$/.test(version)) throw new Error('OFFER_DECLARATION_VERSION must look like 1.0');
+  if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('OFFER_DECLARATION_SHA256 must be a 64-hex SHA-256 digest');
+  if (env.OFFER_DECLARATION_REQUIRED !== undefined && !['true', 'false'].includes(env.OFFER_DECLARATION_REQUIRED)) {
+    throw new Error('OFFER_DECLARATION_REQUIRED must be true or false.');
+  }
+  return { version, sha256, required: env.OFFER_DECLARATION_REQUIRED !== 'false' };
+}
+
 export function readConfig(env = process.env) {
   const port = Number(env.PORT || 3000);
   const kind = Number(env.NOSTR_OFFER_KIND);
@@ -160,5 +176,6 @@ export function readConfig(env = process.env) {
     appEnv, paymentNetwork, paymentEnabled, paymentImplementation: appEnv === 'development' ? 'polar-lnd' : 'lnurl-zap',
     kind, attestorPubkey, attestorSecretKey, relays,
     ...(appEnv === 'development' ? { lndRestUrl: readLndUrl(env.LND_REST_URL), lndMacaroon: env.LND_MACAROON?.trim() || null } : {}),
-    cloudinary: readCloudinary(env), docsAuth, s2sSecret, btcRateUrl: readRateUrl(env) };
+    cloudinary: readCloudinary(env), docsAuth, s2sSecret, btcRateUrl: readRateUrl(env),
+    offerDeclaration: readOfferDeclaration(env) };
 }

@@ -10,6 +10,9 @@ export class PostgresOfferStore {
   async getOffer(id) {
     return (await this.pool.query('SELECT document FROM offers WHERE id = $1', [id])).rows[0]?.document;
   }
+  async listOffersByVideo(videoId) {
+    return (await this.pool.query('SELECT document FROM offers WHERE video_id = $1', [videoId])).rows.map(row => row.document);
+  }
   async getOfferEvent(id, eventId) {
     return (await this.pool.query('SELECT event FROM nostr_outbox WHERE offer_id = $1 AND event_id = $2', [id, eventId])).rows[0]?.event;
   }

@@ -201,6 +201,215 @@
                   "standard",
                   "ai_assisted"
                 ]
+              },
+              "territory": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "worldwide",
+                          "kenya",
+                          "east_africa",
+                          "africa"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "countries"
+                      },
+                      "countries": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 60,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{2}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "countries"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "exclusivity": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "none"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "category"
+                      },
+                      "category": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "\\S"
+                      },
+                      "period_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 36500
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "category"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "full"
+                      },
+                      "period_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 36500
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "creator_account_ads": {
+                "type": "boolean"
+              },
+              "attribution": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "required"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": true
+                      },
+                      "credit": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "required": [
+                      "required",
+                      "credit"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "approval": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "required"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": true
+                      },
+                      "response_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 30
+                      }
+                    },
+                    "required": [
+                      "required",
+                      "response_days"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "restricted_categories": {
+                "type": "array",
+                "maxItems": 7,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "political",
+                    "religious",
+                    "alcohol",
+                    "gambling",
+                    "tobacco_vaping",
+                    "adult",
+                    "competitors"
+                  ]
+                }
+              },
+              "competitors": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "\\S"
+              },
+              "third_party_exclusions": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "pattern": "\\S"
+              },
+              "special_conditions": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
               }
             },
             "required": [
@@ -209,6 +418,32 @@
               "edits"
             ],
             "additionalProperties": false
+          },
+          "declaration": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){0,2}$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "accepted": {
+                "const": true
+              }
+            },
+            "required": [
+              "version",
+              "sha256",
+              "accepted"
+            ],
+            "additionalProperties": false
+          },
+          "supersedes": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$"
           }
         },
         "required": [
@@ -395,6 +630,215 @@
                   "standard",
                   "ai_assisted"
                 ]
+              },
+              "territory": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "type": "string",
+                        "enum": [
+                          "worldwide",
+                          "kenya",
+                          "east_africa",
+                          "africa"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "countries"
+                      },
+                      "countries": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 60,
+                        "uniqueItems": true,
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[A-Z]{2}$"
+                        }
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "countries"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "exclusivity": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "none"
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "category"
+                      },
+                      "category": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "\\S"
+                      },
+                      "period_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 36500
+                      }
+                    },
+                    "required": [
+                      "type",
+                      "category"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "type": {
+                        "const": "full"
+                      },
+                      "period_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 36500
+                      }
+                    },
+                    "required": [
+                      "type"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "creator_account_ads": {
+                "type": "boolean"
+              },
+              "attribution": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "required"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": true
+                      },
+                      "credit": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200,
+                        "pattern": "\\S"
+                      }
+                    },
+                    "required": [
+                      "required",
+                      "credit"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "approval": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": false
+                      }
+                    },
+                    "required": [
+                      "required"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "required": {
+                        "const": true
+                      },
+                      "response_days": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 30
+                      }
+                    },
+                    "required": [
+                      "required",
+                      "response_days"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "restricted_categories": {
+                "type": "array",
+                "maxItems": 7,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "political",
+                    "religious",
+                    "alcohol",
+                    "gambling",
+                    "tobacco_vaping",
+                    "adult",
+                    "competitors"
+                  ]
+                }
+              },
+              "competitors": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 500,
+                "pattern": "\\S"
+              },
+              "third_party_exclusions": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1000,
+                "pattern": "\\S"
+              },
+              "special_conditions": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 2000,
+                "pattern": "\\S"
               }
             },
             "required": [
@@ -403,6 +847,32 @@
               "edits"
             ],
             "additionalProperties": false
+          },
+          "declaration": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "pattern": "^[0-9]{1,4}(\\.[0-9]{1,4}){0,2}$"
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "accepted": {
+                "const": true
+              }
+            },
+            "required": [
+              "version",
+              "sha256",
+              "accepted"
+            ],
+            "additionalProperties": false
+          },
+          "supersedes": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$"
           },
           "video_id": {
             "type": "string",
@@ -571,6 +1041,28 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "withdrawn_reason": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "no_longer_available",
+              "rights_issue",
+              "other"
+            ]
+          },
+          "superseded_by": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$"
+          },
+          "external_payment": {
+            "type": "object"
+          },
+          "preview_url": {
+            "type": "string"
+          },
+          "thumbnail_url": {
+            "type": "string"
           }
         },
         "required": [
@@ -581,6 +1073,74 @@
           "event_id",
           "created_at"
         ],
+        "additionalProperties": false
+      },
+      "WithdrawnOffer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$"
+          },
+          "status": {
+            "const": "withdrawn"
+          },
+          "withdrawn_at": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "superseded_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{1,100}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "withdrawn_at",
+          "superseded_by"
+        ],
+        "additionalProperties": false
+      },
+      "OfferView": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Offer"
+          },
+          {
+            "$ref": "#/components/schemas/WithdrawnOffer"
+          }
+        ]
+      },
+      "WithdrawRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "revised",
+              "no_longer_available",
+              "rights_issue",
+              "other"
+            ]
+          }
+        },
+        "required": [],
         "additionalProperties": false
       },
       "SignedEvent": {
@@ -814,6 +1374,215 @@
                             "standard",
                             "ai_assisted"
                           ]
+                        },
+                        "territory": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "worldwide",
+                                    "kenya",
+                                    "east_africa",
+                                    "africa"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "countries"
+                                },
+                                "countries": {
+                                  "type": "array",
+                                  "minItems": 1,
+                                  "maxItems": 60,
+                                  "uniqueItems": true,
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z]{2}$"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "countries"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "exclusivity": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "none"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "category"
+                                },
+                                "category": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100,
+                                  "pattern": "\\S"
+                                },
+                                "period_days": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 36500
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "category"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "full"
+                                },
+                                "period_days": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 36500
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "creator_account_ads": {
+                          "type": "boolean"
+                        },
+                        "attribution": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": false
+                                }
+                              },
+                              "required": [
+                                "required"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": true
+                                },
+                                "credit": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "\\S"
+                                }
+                              },
+                              "required": [
+                                "required",
+                                "credit"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "approval": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": false
+                                }
+                              },
+                              "required": [
+                                "required"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": true
+                                },
+                                "response_days": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 30
+                                }
+                              },
+                              "required": [
+                                "required",
+                                "response_days"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "restricted_categories": {
+                          "type": "array",
+                          "maxItems": 7,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "political",
+                              "religious",
+                              "alcohol",
+                              "gambling",
+                              "tobacco_vaping",
+                              "adult",
+                              "competitors"
+                            ]
+                          }
+                        },
+                        "competitors": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500,
+                          "pattern": "\\S"
+                        },
+                        "third_party_exclusions": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000,
+                          "pattern": "\\S"
+                        },
+                        "special_conditions": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "pattern": "\\S"
                         }
                       },
                       "required": [
@@ -1357,6 +2126,215 @@
                             "standard",
                             "ai_assisted"
                           ]
+                        },
+                        "territory": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "type": "string",
+                                  "enum": [
+                                    "worldwide",
+                                    "kenya",
+                                    "east_africa",
+                                    "africa"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "countries"
+                                },
+                                "countries": {
+                                  "type": "array",
+                                  "minItems": 1,
+                                  "maxItems": 60,
+                                  "uniqueItems": true,
+                                  "items": {
+                                    "type": "string",
+                                    "pattern": "^[A-Z]{2}$"
+                                  }
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "countries"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "exclusivity": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "none"
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "category"
+                                },
+                                "category": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 100,
+                                  "pattern": "\\S"
+                                },
+                                "period_days": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 36500
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "category"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "type": {
+                                  "const": "full"
+                                },
+                                "period_days": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 36500
+                                }
+                              },
+                              "required": [
+                                "type"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "creator_account_ads": {
+                          "type": "boolean"
+                        },
+                        "attribution": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": false
+                                }
+                              },
+                              "required": [
+                                "required"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": true
+                                },
+                                "credit": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 200,
+                                  "pattern": "\\S"
+                                }
+                              },
+                              "required": [
+                                "required",
+                                "credit"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "approval": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": false
+                                }
+                              },
+                              "required": [
+                                "required"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "required": {
+                                  "const": true
+                                },
+                                "response_days": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 30
+                                }
+                              },
+                              "required": [
+                                "required",
+                                "response_days"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "restricted_categories": {
+                          "type": "array",
+                          "maxItems": 7,
+                          "uniqueItems": true,
+                          "items": {
+                            "type": "string",
+                            "enum": [
+                              "political",
+                              "religious",
+                              "alcohol",
+                              "gambling",
+                              "tobacco_vaping",
+                              "adult",
+                              "competitors"
+                            ]
+                          }
+                        },
+                        "competitors": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500,
+                          "pattern": "\\S"
+                        },
+                        "third_party_exclusions": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000,
+                          "pattern": "\\S"
+                        },
+                        "special_conditions": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 2000,
+                          "pattern": "\\S"
                         }
                       },
                       "required": [
@@ -1725,6 +2703,215 @@
                                   "standard",
                                   "ai_assisted"
                                 ]
+                              },
+                              "territory": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "type": "string",
+                                        "enum": [
+                                          "worldwide",
+                                          "kenya",
+                                          "east_africa",
+                                          "africa"
+                                        ]
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "const": "countries"
+                                      },
+                                      "countries": {
+                                        "type": "array",
+                                        "minItems": 1,
+                                        "maxItems": 60,
+                                        "uniqueItems": true,
+                                        "items": {
+                                          "type": "string",
+                                          "pattern": "^[A-Z]{2}$"
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "countries"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "exclusivity": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "const": "none"
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "const": "category"
+                                      },
+                                      "category": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 100,
+                                        "pattern": "\\S"
+                                      },
+                                      "period_days": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 36500
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "category"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "type": {
+                                        "const": "full"
+                                      },
+                                      "period_days": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 36500
+                                      }
+                                    },
+                                    "required": [
+                                      "type"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "creator_account_ads": {
+                                "type": "boolean"
+                              },
+                              "attribution": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "required": {
+                                        "const": false
+                                      }
+                                    },
+                                    "required": [
+                                      "required"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "required": {
+                                        "const": true
+                                      },
+                                      "credit": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 200,
+                                        "pattern": "\\S"
+                                      }
+                                    },
+                                    "required": [
+                                      "required",
+                                      "credit"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "approval": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "required": {
+                                        "const": false
+                                      }
+                                    },
+                                    "required": [
+                                      "required"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "required": {
+                                        "const": true
+                                      },
+                                      "response_days": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 30
+                                      }
+                                    },
+                                    "required": [
+                                      "required",
+                                      "response_days"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "restricted_categories": {
+                                "type": "array",
+                                "maxItems": 7,
+                                "uniqueItems": true,
+                                "items": {
+                                  "type": "string",
+                                  "enum": [
+                                    "political",
+                                    "religious",
+                                    "alcohol",
+                                    "gambling",
+                                    "tobacco_vaping",
+                                    "adult",
+                                    "competitors"
+                                  ]
+                                }
+                              },
+                              "competitors": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 500,
+                                "pattern": "\\S"
+                              },
+                              "third_party_exclusions": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 1000,
+                                "pattern": "\\S"
+                              },
+                              "special_conditions": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 2000,
+                                "pattern": "\\S"
                               }
                             },
                             "required": [
@@ -2407,6 +3594,7 @@
         ],
         "operationId": "getOffer",
         "summary": "Read an offer; private drafts require creator authorization",
+        "description": "A taken-down offer read by anyone but its creator returns only its id, status, withdrawal time and the newer offer that replaced it (superseded_by), if any.",
         "security": [
           {},
           {
@@ -2419,7 +3607,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Offer"
+                  "$ref": "#/components/schemas/OfferView"
                 }
               }
             }
@@ -2717,7 +3905,7 @@
         ],
         "operationId": "withdrawOffer",
         "summary": "Take a published offer down so brands can no longer find or purchase it",
-        "description": "Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer instead.",
+        "description": "Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer with terms.supersedes set to this offer instead; publishing it takes this offer down and links the two. The optional body records why.",
         "security": [
           {
             "nostrAuth": []
@@ -2734,6 +3922,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WithdrawRequest"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Offer withdrawn",

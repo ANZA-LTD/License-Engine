@@ -3,6 +3,8 @@
 // Following the convention in commerce.js, nested records spread their parent's
 // properties rather than using $ref, because validation compiles each schema
 // standalone.
+import { buildLicenseScope } from './license.js';
+
 const text = { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' };
 const hex = { type: 'string', pattern: '^[0-9a-f]{64}$' };
 const time = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
@@ -22,15 +24,8 @@ const licenseDuration = { oneOf: [
   object({ type: { const: 'fixed' }, days: { ...positive, maximum: 36500 } }),
   object({ type: { const: 'perpetual' } })
 ] };
-// Mirrors schemas.LicenseScope (kept standalone, per the convention above).
-const licenseScope = object({
-  duration: { oneOf: [
-    object({ unit: status('days', 'months', 'years'), count: { ...positive, maximum: 36500 } }),
-    object({ unit: { const: 'perpetual' } })
-  ] },
-  usage: status('organic_social', 'owned_channels', 'paid_digital', 'all_media'),
-  edits: status('standard', 'ai_assisted')
-});
+// Same as schemas.LicenseScope; the builder returns a standalone copy.
+const licenseScope = buildLicenseScope();
 
 // The stored video. reference_sha256 is derived by the server from the
 // Cloudinary asset reference and is the authoritative fingerprint used in

@@ -48,6 +48,15 @@ export default function OfferPage() {
         } catch {
           data = await getMyOffer(params.offerId);
         }
+        // A taken-down offer reads as a stub to everyone but its creator. If
+        // this visitor is the creator, their signed read returns the full record.
+        if (data.unavailable) {
+          try {
+            data = await getMyOffer(params.offerId);
+          } catch {
+            /* Not the creator (or not signed in): keep the stub. */
+          }
+        }
         if (!cancelled) setOffer(data);
       } catch {
         if (!cancelled) setError("not-found");
@@ -88,9 +97,39 @@ export default function OfferPage() {
     );
   }
 
+  if (offer.unavailable) return <UnavailableOfferView offer={offer} />;
   if (offer.status === "LICENSED") return <LicensedView offer={offer} />;
   if (offer.status === "PAYMENT_ATTESTED" || offer.status === "PAYMENT_SETTLED") return <PaymentConfirmedView offer={offer} />;
   return <PublicOfferView offer={offer} onChange={setOffer} />;
+}
+
+/**
+ * What a brand sees at the link of a taken-down offer: that it is gone, and
+ * the creator's newer offer when it was replaced.
+ */
+function UnavailableOfferView({ offer }: { offer: Offer }) {
+  return (
+    <main>
+      <Navbar backHref="/" />
+      <div className="mx-auto max-w-xl px-6 py-16 text-center">
+        <EyeOff className="mx-auto text-text-secondary" size={28} />
+        <h1 className="mt-4 text-lg font-semibold text-text-primary">This offer is no longer available</h1>
+        <p className="mt-2 text-sm text-text-secondary">
+          {offer.supersededBy
+            ? "The creator replaced it with an updated offer."
+            : "The creator has taken it down, so it can no longer be licensed."}
+        </p>
+        {offer.supersededBy && (
+          <Link
+            href={`/offers/${encodeURIComponent(offer.supersededBy)}`}
+            className="mt-6 inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+          >
+            View the updated offer
+          </Link>
+        )}
+      </div>
+    </main>
+  );
 }
 
 /** Screen 3 — Brand-facing offer detail. Also used for a creator's own draft. */
@@ -187,19 +226,35 @@ function CreatorControls({ offer, onChange }: { offer: Offer; onChange: (offer: 
 
   async function takeDown() {
     const confirmed = window.confirm(
-      "Take this offer down?\n\nBrands will no longer see it or be able to buy it. You can then republish it with the same terms, on the same video or a corrected one.",
+      "Remove this offer from the marketplace?\n\nBrands will no longer see it or be able to buy it, and it disappears from your library. You can create a new offer for this video at any time, starting from the same terms if you like.",
     );
     if (!confirmed) return;
     setBusy(true);
     setError(null);
     try {
-      await withdrawOffer(offer.offerId);
+      await withdrawOffer(offer.offerId, "no_longer_available");
       onChange(await getMyOffer(offer.offerId));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "The offer could not be taken down.");
     } finally {
       setBusy(false);
     }
+  }
+
+  if (offer.status === "WITHDRAWN" && offer.supersededBy) {
+    return (
+      <div className="mt-6 border-t border-border pt-6">
+        <p className="mb-3 text-sm text-text-secondary">
+          You replaced this offer. Brands with this link are sent to the new one.
+        </p>
+        <Link
+          href={`/offers/${encodeURIComponent(offer.supersededBy)}`}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-white px-4 py-2.5 text-sm font-semibold text-text-primary transition hover:bg-surface"
+        >
+          View the new offer
+        </Link>
+      </div>
+    );
   }
 
   if (offer.status === "WITHDRAWN") {
@@ -224,17 +279,26 @@ function CreatorControls({ offer, onChange }: { offer: Offer; onChange: (offer: 
     <div className="mt-6 border-t border-border pt-6">
       <p className="text-sm font-semibold text-text-primary">This is your offer</p>
       <p className="mb-3 mt-1 text-sm text-text-secondary">
-        Published offers can’t be edited. If a brand asked for changes, take this
-        offer down so nobody buys the old version, then republish it.
+        Published offers can’t be edited. If a brand asked for changes, revise it:
+        your terms are filled in, and publishing the new version takes this one
+        down. Or take it down now so nobody buys it.
       </p>
       {error && <p className="mb-3 text-sm font-medium text-red-600">{error}</p>}
+      {republishHref && (
+        <Link
+          href={republishHref}
+          className="mb-3 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+        >
+          <RefreshCw size={16} /> Revise offer
+        </Link>
+      )}
       <button
         type="button"
         onClick={takeDown}
         disabled={busy}
         className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
       >
-        <EyeOff size={16} /> {busy ? "Taking down…" : "Take down offer"}
+        <EyeOff size={16} /> {busy ? "Removing…" : "Remove from marketplace"}
       </button>
     </div>
   );

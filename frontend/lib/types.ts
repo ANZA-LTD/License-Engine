@@ -8,7 +8,7 @@
  * in the UI should need to change, since every component reads these types.
  */
 
-import type { LicenseDuration, LicenseScope } from "./licenseTerms";
+import type { DeclarationConfirmation, LicenseDuration, LicenseScope } from "./licenseTerms";
 
 export type OfferStatus = "OPEN" | "PAYMENT_PENDING" | "PAYMENT_ATTESTED" | "PAYMENT_SETTLED" | "LICENSED" | "WITHDRAWN";
 
@@ -37,6 +37,17 @@ export interface Offer {
   videoId?: string;
   /** Unix time the creator took the offer down (status WITHDRAWN). */
   withdrawnAt?: number;
+  /** Why the creator took it down, when they said (creator's own view only). */
+  withdrawnReason?: "revised" | "no_longer_available" | "rights_issue" | "other";
+  /** The newer offer that replaced this one, when it was revised. */
+  supersededBy?: string;
+  /** The earlier offer this one revises. */
+  supersedes?: string;
+  /**
+   * True when only the public stub of a taken-down offer is known (id, status,
+   * when, and its replacement). Its terms are not shown to brands any more.
+   */
+  unavailable?: boolean;
   nostrEventId: string;
   creatorHandle: string;
   creatorPubkey: string;
@@ -62,6 +73,10 @@ export interface CreateOfferPayload {
   creatorLightningAddress: string;
   license: LicenseScope;
   licenseDescription: string;
+  /** The creator's confirmation of the deployment's rights declaration, when one is configured. */
+  declaration?: DeclarationConfirmation;
+  /** The earlier offer this one revises; publishing takes that one down. */
+  supersedes?: string;
   /**
    * When set, the backend resolves the canonical media reference and fingerprint
    * from this creator-owned video. `contentUrl` is then ignored and should be

@@ -24,7 +24,9 @@ jobs:
       - run: |
           gcloud run jobs update migrate --image africa-south1-docker.pkg.dev/anza-staging/backend/api:${{ github.sha }} --region africa-south1 --quiet
           gcloud run jobs execute migrate --region africa-south1 --wait
-      - run: gcloud run deploy anza-staging --image africa-south1-docker.pkg.dev/anza-staging/backend/api:${{ github.sha }} --region africa-south1 --platform managed --allow-unauthenticated --add-cloudsql-instances anza-staging:africa-south1:anza-staging-db
+      # The rights declaration creators confirm on each offer: the version and SHA-256 of the
+      # text served at NEXT_PUBLIC_OFFER_DECLARATION_URL below. Change both together.
+      - run: gcloud run deploy anza-staging --image africa-south1-docker.pkg.dev/anza-staging/backend/api:${{ github.sha }} --region africa-south1 --platform managed --allow-unauthenticated --add-cloudsql-instances anza-staging:africa-south1:anza-staging-db --update-env-vars OFFER_DECLARATION_VERSION=1.0,OFFER_DECLARATION_SHA256=c22dae2a7080b5e262b1a0455bbc82f684e3b07eae71019753fef5106e211e0e
       - run: |
           docker build -t africa-south1-docker.pkg.dev/anza-staging/cloud-run-source-deploy/licence-engine-frontend:${{ github.sha }} \
             --build-arg NEXT_PUBLIC_API_BASE_URL=https://anza-staging-172765911669.africa-south1.run.app/api \
@@ -34,6 +36,7 @@ jobs:
             --build-arg NEXT_PUBLIC_SIGNER_PROVIDER_URL=https://anza-user-interface-172765911669.africa-south1.run.app/signer/anza-signer.js \
             --build-arg NEXT_PUBLIC_ONBOARD_URL=https://anza-user-interface-172765911669.africa-south1.run.app/why-onboard \
             --build-arg NEXT_PUBLIC_SIGNUP_URL=https://anza-user-interface-172765911669.africa-south1.run.app/onboarding \
+            --build-arg NEXT_PUBLIC_OFFER_DECLARATION_URL=https://anza-user-interface-172765911669.africa-south1.run.app/api/legal/offer-rights-declaration/current \
             ./frontend
       - run: docker push africa-south1-docker.pkg.dev/anza-staging/cloud-run-source-deploy/licence-engine-frontend:${{ github.sha }}
       - run: gcloud run deploy licence-engine-frontend --image africa-south1-docker.pkg.dev/anza-staging/cloud-run-source-deploy/licence-engine-frontend:${{ github.sha }} --region africa-south1 --platform managed --allow-unauthenticated

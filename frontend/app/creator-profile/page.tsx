@@ -67,10 +67,12 @@ const STATE_STYLE: Record<CardState["kind"], { label: string; classes: string; i
     classes: "bg-blue-100 text-blue-700",
     icon: <BadgeCheck size={12} className="mr-1 inline" />,
   },
+  // A removed offer looks deleted: the card reads like a video with no offer.
+  // The record is kept, and its terms can still be reused.
   withdrawn: {
-    label: "Taken down",
-    classes: "bg-slate-200 text-slate-700",
-    icon: <EyeOff size={12} className="mr-1 inline" />,
+    label: "No Offer",
+    classes: "bg-slate-100 text-slate-600",
+    icon: <></>,
   },
   none: { label: "No Offer", classes: "bg-slate-100 text-slate-600", icon: <></> },
 };
@@ -131,13 +133,13 @@ export default function CreatorProfilePage() {
   /** Takes a live offer off the marketplace so brands can't buy it. */
   async function handleWithdraw(offerId: string) {
     const confirmed = window.confirm(
-      "Take this offer down?\n\nBrands will no longer see it or be able to buy it. You can then republish it with the same terms, on the same video or a corrected one.",
+      "Remove this offer from the marketplace?\n\nBrands will no longer see it or be able to buy it, and it disappears from your library. You can create a new offer for this video at any time, starting from the same terms if you like.",
     );
     if (!confirmed) return;
     setWithdrawing(offerId);
     setMessage(null);
     try {
-      await withdrawOffer(offerId);
+      await withdrawOffer(offerId, "no_longer_available");
       await refresh();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "That offer could not be taken down.");
@@ -372,13 +374,13 @@ function VideoCard({
             {style.icon}
             {style.label}
           </span>
-          {state.kind !== "none" && (
+          {state.kind !== "none" && state.kind !== "withdrawn" && (
             <span className="text-xs font-medium text-slate-500">
               {formatPrice(state.offer.price, state.offer.price_sats)}
             </span>
           )}
         </div>
-        {state.kind !== "none" && state.offer.license_duration && (
+        {state.kind !== "none" && state.kind !== "withdrawn" && state.offer.license_duration && (
           <p className="-mt-2 truncate text-xs text-slate-500">
             {nameForTerms(state.offer.license, state.offer.license_duration)}
           </p>
@@ -402,24 +404,25 @@ function VideoCard({
                 disabled={withdrawing}
                 className="flex w-full items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {withdrawing ? "Taking down…" : "Take down offer"}
+                {withdrawing ? "Removing…" : "Remove from marketplace"}
               </button>
             )}
           </div>
         ) : state.kind === "withdrawn" ? (
           <div className="space-y-2">
-            <p className="rounded-lg bg-slate-100 px-3 py-2 text-center text-xs font-medium text-slate-600">
-              Hidden from brands. Republish it with the same terms when you are ready.
-            </p>
-            <Link href={`/offers/${state.offer.offer_id}`} className={SECONDARY_BUTTON}>
-              View offer
+            <Link
+              href={`/create?videoId=${video.id}`}
+              aria-disabled={!ready}
+              className={primaryButton(ready)}
+            >
+              Create offer
             </Link>
             <Link
               href={`/create?videoId=${video.id}&from=${state.offer.offer_id}`}
               aria-disabled={!ready}
-              className={primaryButton(ready)}
+              className="block text-center text-xs font-semibold text-blue-600 hover:underline"
             >
-              Revise &amp; republish
+              Start from your removed offer&apos;s terms
             </Link>
           </div>
         ) : state.kind === "licensed" ? (

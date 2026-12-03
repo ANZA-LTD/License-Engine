@@ -280,7 +280,8 @@ test('configuration rejects missing keys and insecure non-local relays', () => {
   const mainnetEnv = { ...env, NODE_ENV: 'production', APP_ENV: 'staging', PAYMENT_NETWORK: 'mainnet',
     PUBLIC_ORIGIN: 'https://api.example', NOSTR_RELAYS: 'wss://relay.example',
     NOSTR_ATTESTOR_PUBKEY: stagingPubkey, NOSTR_ATTESTOR_PRIVATE_KEY: nip19.nsecEncode(stagingSecret),
-    SWAGGER_UI_USERNAME: 'docs', SWAGGER_UI_PASSWORD: 'random-local-test-password-12345' };
+    SWAGGER_UI_USERNAME: 'docs', SWAGGER_UI_PASSWORD: 'random-local-test-password-12345',
+    LE_ATTESTATION_SECRET: 'test-attestation-secret-0123456789' };
   assert.equal(readConfig(mainnetEnv).paymentEnabled, false);
   assert.equal(readConfig(mainnetEnv).paymentImplementation, 'lnurl-zap');
   assert.throws(() => readConfig({ ...mainnetEnv,

@@ -46,11 +46,23 @@ export interface CreatorCopy {
   payoutSummaryWithLightning?: string;
 }
 
+/** Something the provider needs the creator to do, shown on the offer form. */
+export interface CreatorNotice {
+  message: string;
+  /** "warning" when the creator's offers cannot be paid through the provider until they act. */
+  tone?: "info" | "warning";
+  actionLabel?: string;
+  /** HTTPS link to where the creator acts (opens in a new tab). */
+  actionUrl?: string;
+}
+
 export interface CheckoutProvider {
   name: string;
   creatorCopy?: CreatorCopy;
   /** Whether a creator is enrolled with this provider (affects the offer form). */
   isCreatorEnrolled?(creatorPubkey: string): Promise<boolean>;
+  /** Optional notice for the creator, e.g. updated provider terms to accept. null when there is none. */
+  creatorNotice?(creatorPubkey: string): Promise<CreatorNotice | null>;
   /** Payment options this provider offers for an offer; [] when it has none. */
   getOptions(offer: CheckoutOffer): Promise<CheckoutOption[]>;
   /** Runs the provider's payment UI. Rejects with a CheckoutCancelled error if the buyer closes it. */

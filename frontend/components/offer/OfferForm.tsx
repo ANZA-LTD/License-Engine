@@ -12,7 +12,7 @@ import { probeSigner, subscribeSigner, SignerProbe } from "@/lib/nostr";
 import { SignInPanel } from "@/components/signer/SignInPanel";
 import { canCreateOfferFromUploadedVideo } from "@/lib/offerAccess";
 import { fiatMinorToSats, useBtcRate } from "@/lib/price";
-import { loadCheckoutProvider, type CreatorCopy } from "@/lib/checkout";
+import { loadCheckoutProvider, type CreatorCopy, type CreatorNotice } from "@/lib/checkout";
 import {
   DEFAULT_LICENSE,
   DURATION_UNIT_OPTIONS,
@@ -26,9 +26,14 @@ import {
   describeDurationChoice,
   durationError,
   licenseDescription as generateDescription,
+  licenseDetailLines,
+  licenseError,
   licenseName,
   scopeFromLegacy,
 } from "@/lib/licenseTerms";
+import { DEFAULT_EXTRAS, LicenseBuilder, LicenseExtras, extrasFrom } from "@/components/offer/LicenseBuilder";
+import { DocumentScrollGate } from "@/components/legal/DocumentScrollGate";
+import { DeclarationDocument, confirmationFor, declarationConfigured, loadDeclaration } from "@/lib/declaration";
 
 /** Everything the form edits except the license, which has its own state. */
 type FormState = Omit<CreateOfferPayload, "license" | "licenseDescription">;
@@ -42,7 +47,7 @@ const EMPTY_FORM: FormState = {
   creatorLightningAddress: "",
 };
 
-type Errors = Partial<Record<keyof FormState | "licenseDuration" | "licenseDescription" | "video", string>>;
+type Errors = Partial<Record<keyof FormState | "licenseDuration" | "licenseDescription" | "licenseDetails" | "video", string>>;
 
 const UNIT_START: Record<DurationUnit, string> = { days: "30", months: "3", years: "1" };
 
@@ -80,6 +85,7 @@ export function OfferForm() {
   const [enrolled, setEnrolled] = useState(false);
   // Wording supplied by the checkout provider for its enrolled creators.
   const [creatorCopy, setCreatorCopy] = useState<CreatorCopy | null>(null);
+  const [creatorNotice, setCreatorNotice] = useState<CreatorNotice | null>(null);
 
   // License choices. The count is kept as typed text so the field can be
   // cleared while typing; it is validated before preview.
@@ -91,13 +97,21 @@ export function OfferForm() {
   );
   const [usage, setUsage] = useState<LicenseUsage>(DEFAULT_LICENSE.usage);
   const [edits, setEdits] = useState<LicenseEdits>(DEFAULT_LICENSE.edits);
+  const [extras, setExtras] = useState<LicenseExtras>(DEFAULT_EXTRAS);
   // The description is generated from the choices until the creator edits it.
   const [customDescription, setCustomDescription] = useState<string | null>(null);
 
   // Republishing: the offer being revised, and the creator's videos that can
-  // carry the new offer (the same video, or a corrected upload).
-  const [revising, setRevising] = useState<{ id: string; title: string; withdrawn: boolean } | null>(null);
+  // carry the new offer (the same video, or a corrected upload). `replaces` is
+  // true when the new offer will take the old one's place (a live or
+  // taken-down offer); a licensed offer is only used as a template.
+  const [revising, setRevising] = useState<{ id: string; title: string; withdrawn: boolean; replaces: boolean } | null>(null);
   const [videoChoices, setVideoChoices] = useState<{ id: string; title: string }[]>([]);
+
+  // The deployment's rights declaration, when one is configured.
+  const [declaration, setDeclaration] = useState<DeclarationDocument | null>(null);
+  const [declarationError, setDeclarationError] = useState<string | null>(null);
+  const [declarationChecked, setDeclarationChecked] = useState(false);
 
   const license: LicenseScope = useMemo(
     () => ({
@@ -107,10 +121,12 @@ export function OfferForm() {
           : { unit: durationUnit, count: Number(durationCount) },
       usage,
       edits,
+      ...extras,
     }),
-    [durationUnit, durationCount, usage, edits],
+    [durationUnit, durationCount, usage, edits, extras],
   );
   const licenseDurationError = durationError(license.duration);
+  const detailsError = licenseDurationError ? null : licenseError(license);
   const generatedDescription = licenseDurationError ? "" : generateDescription(license);
   const description = customDescription ?? generatedDescription;
   const name = licenseDurationError ? "" : licenseName(license);
@@ -128,7 +144,18 @@ export function OfferForm() {
     setDurationCount(scope.duration.unit === "perpetual" ? "" : String(scope.duration.count));
     setUsage(scope.usage);
     setEdits(scope.edits);
+    setExtras(extrasFrom(scope));
   }
+
+  useEffect(() => {
+    if (step !== "preview" || !declarationConfigured() || declaration) return;
+    let cancelled = false;
+    setDeclarationError(null);
+    loadDeclaration()
+      .then((doc) => { if (!cancelled) setDeclaration(doc); })
+      .catch((cause) => { if (!cancelled) setDeclarationError(cause instanceof Error ? cause.message : "The rights declaration could not be loaded."); });
+    return () => { cancelled = true; };
+  }, [step, declaration]);
 
   useEffect(() => {
     void probeSigner().then(setSigner);
@@ -141,6 +168,11 @@ export function OfferForm() {
     let cancelled = false;
     void (async () => {
       const provider = await loadCheckoutProvider();
+      if (provider?.creatorNotice && !cancelled) {
+        provider.creatorNotice(signerPubkey)
+          .then((notice) => { if (!cancelled) setCreatorNotice(notice); })
+          .catch(() => { /* A notice is optional. */ });
+      }
       if (!provider?.isCreatorEnrolled || cancelled) return;
       try {
         const isEnrolled = await provider.isCreatorEnrolled(signerPubkey);
@@ -181,7 +213,8 @@ export function OfferForm() {
           // Shown for context only. The server re-derives this value itself.
           contentUrl: owned.preview_url,
         }));
-        const existing = owned.offers.find((o) => ACTIVE_OFFER.has(o.status));
+        // The live offer being revised is replaced, not duplicated.
+        const existing = owned.offers.find((o) => ACTIVE_OFFER.has(o.status) && o.offer_id !== fromOfferId);
         setExistingOffer(existing ?? null);
       })
       .catch((cause) => {
@@ -195,7 +228,7 @@ export function OfferForm() {
     return () => {
       cancelled = true;
     };
-  }, [videoId]);
+  }, [videoId, fromOfferId]);
 
   // Revise & republish: copy the creator's own earlier offer into the form so
   // they only change what the brand asked for. Waits for the signer so the
@@ -207,7 +240,10 @@ export function OfferForm() {
       try {
         const previous = await getMyOffer(fromOfferId);
         if (cancelled || previous.creatorPubkey !== signerPubkey) return;
-        setRevising({ id: previous.offerId, title: previous.title, withdrawn: previous.status === "WITHDRAWN" });
+        setRevising({
+          id: previous.offerId, title: previous.title, withdrawn: previous.status === "WITHDRAWN",
+          replaces: (previous.status === "WITHDRAWN" || previous.status === "OPEN") && !previous.supersededBy,
+        });
         setForm((prev) => ({
           ...prev,
           title: previous.title,
@@ -232,7 +268,8 @@ export function OfferForm() {
         if (cancelled) return;
         setVideoChoices(
           videos
-            .filter((entry) => entry.video.status === "ready" && !entry.offers.some((o) => ACTIVE_OFFER.has(o.status)))
+            .filter((entry) => entry.video.status === "ready"
+              && !entry.offers.some((o) => ACTIVE_OFFER.has(o.status) && o.offer_id !== fromOfferId))
             .map((entry) => ({ id: entry.video.id, title: entry.video.title })),
         );
       } catch {
@@ -278,6 +315,7 @@ export function OfferForm() {
     if (!Number.isInteger(form.priceKes) || form.priceKes <= 0)
       next.priceKes = "Enter a price in whole Kenyan shillings.";
     if (licenseDurationError) next.licenseDuration = licenseDurationError;
+    if (detailsError) next.licenseDetails = detailsError;
     if (!description.trim())
       next.licenseDescription = "License description is required.";
     else if (description.trim().length > 2000)
@@ -301,12 +339,19 @@ export function OfferForm() {
       setSubmitting(false);
       return;
     }
+    if (declarationConfigured() && (!declaration || !declarationChecked)) {
+      setSubmitError("Read and confirm the rights declaration to publish.");
+      setSubmitting(false);
+      return;
+    }
     try {
       const res = await createOffer({
         ...form,
         license,
         licenseDescription: description,
         videoId: linkedVideo ? linkedVideo.id : undefined,
+        ...(declaration ? { declaration: confirmationFor(declaration) } : {}),
+        ...(revising?.replaces ? { supersedes: revising.id } : {}),
       });
       // BACKEND TEAM: res.publicUrl is returned by POST /api/offers — we use
       // res.offerId directly since our route is always /offers/:offerId.
@@ -419,8 +464,36 @@ export function OfferForm() {
             label="Edits"
             value={EDIT_OPTIONS.find((o) => o.value === edits)?.label ?? edits}
           />
+          {licenseDetailLines(license).map((line) => (
+            <PreviewRow key={line.label} label={line.label} value={line.value} />
+          ))}
           <PreviewRow label="License description" value={description} />
+          {revising?.replaces && (
+            <PreviewRow
+              label="Replaces"
+              value={`“${revising.title}”. Publishing takes it down, and anyone with its link is sent to this offer.`}
+            />
+          )}
         </dl>
+
+        {declarationConfigured() && (
+          <div className="mb-6">
+            {declaration ? (
+              <DocumentScrollGate
+                title={declaration.title}
+                version={declaration.version}
+                body={declaration.body}
+                confirmLabel="I confirm this declaration is true for this video and these terms."
+                checked={declarationChecked}
+                onCheckedChange={setDeclarationChecked}
+              />
+            ) : (
+              <p className={`text-sm ${declarationError ? "font-medium text-red-600" : "text-text-secondary"}`}>
+                {declarationError ?? "Loading the rights declaration…"}
+              </p>
+            )}
+          </div>
+        )}
 
         {submitError && (
           <p className="mb-4 text-sm font-medium text-red-600">{submitError}</p>
@@ -439,7 +512,7 @@ export function OfferForm() {
             type="button"
             fullWidth
             onClick={handlePublish}
-            disabled={submitting}
+            disabled={submitting || (declarationConfigured() && !declarationChecked)}
           >
             {submitting ? "Publishing…" : "Publish Offer"}
           </Button>
@@ -459,14 +532,35 @@ export function OfferForm() {
   return (
     <Card>
       <form onSubmit={handlePreview} className="space-y-5">
+        {creatorNotice && (
+          <div
+            className={`rounded-lg border px-4 py-3 text-sm ${creatorNotice.tone === "warning"
+              ? "border-amber-200 bg-amber-50 text-amber-900"
+              : "border-blue-200 bg-blue-50 text-blue-900"}`}
+          >
+            <p>{creatorNotice.message}</p>
+            {creatorNotice.actionLabel && creatorNotice.actionUrl && /^https:\/\//.test(creatorNotice.actionUrl) && (
+              <a
+                href={creatorNotice.actionUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block font-semibold underline"
+              >
+                {creatorNotice.actionLabel}
+              </a>
+            )}
+          </div>
+        )}
         {revising && (
           <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
             <p className="font-medium">
               {revising.withdrawn ? "Revising" : "Starting from"} “{revising.title}”
             </p>
             <p className="mt-1 text-emerald-800">
-              {revising.withdrawn
-                ? "Your previous terms are filled in. Change only what the brand asked for, then publish. The old offer stays taken down."
+              {revising.replaces
+                ? revising.withdrawn
+                  ? "Your previous terms are filled in. Change only what the brand asked for, then publish. The new offer replaces the old one, and anyone with the old link is sent here."
+                  : "Your previous terms are filled in. Change what you need, then publish. Publishing takes the current offer down and puts this one in its place."
                 : "Your previous terms are filled in. Update the brand and anything else that is different, then publish."}
             </p>
           </div>
@@ -678,6 +772,8 @@ export function OfferForm() {
               something you didn’t.
             </p>
           </div>
+
+          <LicenseBuilder value={extras} usage={usage} onChange={setExtras} error={errors.licenseDetails ?? null} />
 
           <div className="rounded-lg bg-surface px-4 py-3">
             <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
