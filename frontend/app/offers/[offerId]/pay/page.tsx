@@ -17,7 +17,6 @@ import { InvoiceDisplay } from "@/components/payment/InvoiceDisplay";
 import { PaymentStatus } from "@/components/payment/PaymentStatus";
 import { createPaymentRequest, getOffer, getOfferStatus, getPurchaseStatus, storePurchaseId, persistDownloadGrant } from "@/lib/api";
 import { Offer, PaymentRequestResponse } from "@/lib/types";
-import { LICENSE_TYPE_LABELS } from "@/lib/licenseTypes";
 
 const POLL_INTERVAL_MS = Number(
   process.env.NEXT_PUBLIC_STATUS_POLL_INTERVAL_MS ?? 3000,
@@ -150,7 +149,7 @@ export default function PaymentPage() {
               <div>
                 <p className="font-semibold text-text-primary">{offer.title}</p>
                 <p className="text-sm text-text-secondary mt-1">
-                  {LICENSE_TYPE_LABELS[offer.licenseType]} License
+                  {offer.licenseName}
                 </p>
               </div>
             </div>

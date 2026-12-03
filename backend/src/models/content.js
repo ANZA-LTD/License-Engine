@@ -3,6 +3,8 @@
 // Following the convention in commerce.js, nested records spread their parent's
 // properties rather than using $ref, because validation compiles each schema
 // standalone.
+import { buildLicenseScope } from './license.js';
+
 const text = { type: 'string', minLength: 1, maxLength: 2000, pattern: '\\S' };
 const hex = { type: 'string', pattern: '^[0-9a-f]{64}$' };
 const time = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER };
@@ -22,6 +24,8 @@ const licenseDuration = { oneOf: [
   object({ type: { const: 'fixed' }, days: { ...positive, maximum: 36500 } }),
   object({ type: { const: 'perpetual' } })
 ] };
+// Same as schemas.LicenseScope; the builder returns a standalone copy.
+const licenseScope = buildLicenseScope();
 
 // The stored video. reference_sha256 is derived by the server from the
 // Cloudinary asset reference and is the authoritative fingerprint used in
@@ -55,9 +59,11 @@ const videoRecord = object({
 
 const offerSummary = object({
   offer_id: recordId,
-  status: status('draft', 'publishing', 'published', 'licensing', 'licensed'),
+  status: status('draft', 'publishing', 'published', 'licensing', 'licensed', 'withdrawn'),
   price_sats: nullable(positive),
   price: nullable(price),
+  license_duration: nullable(licenseDuration),
+  license: nullable(licenseScope),
   created_at: time
 });
 
@@ -85,6 +91,8 @@ const discoveryListing = object({
   thumbnail_url: nullable(https),
   duration_seconds: nullable({ ...time, minimum: 0 }),
   license_duration: licenseDuration,
+  license: nullable(licenseScope),
+  usage_rights: nullable(text),
   price_sats: nullable(positive),
   price: nullable(price),
   status: status('published', 'licensing'),

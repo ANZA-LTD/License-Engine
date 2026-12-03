@@ -5,6 +5,7 @@ export function createOfferController(service) {
     get: context => service.get(context.id, context.pubkey),
     discover: context => service.discover(),
     publish: context => service.publish(context),
+    withdraw: context => service.withdraw(context),
     createPayment: context => service.createPayment(context.id, context),
     getStatus: context => service.getStatus(context.id),
     getPurchaseStatus: context => service.getPurchaseStatus(context.id, context.purchaseToken),

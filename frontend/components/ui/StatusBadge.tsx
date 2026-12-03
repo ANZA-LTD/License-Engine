@@ -1,4 +1,4 @@
-import { CheckCircle, Clock } from "lucide-react";
+import { CheckCircle, Clock, EyeOff } from "lucide-react";
 import { OfferStatus } from "@/lib/types";
 
 const CONFIG: Record<
@@ -29,6 +29,11 @@ const CONFIG: Record<
     label: "Licensed",
     classes: "bg-success-bg text-success",
     icon: <CheckCircle size={14} />,
+  },
+  WITHDRAWN: {
+    label: "Taken down",
+    classes: "bg-slate-100 text-slate-600",
+    icon: <EyeOff size={14} />,
   },
 };
 

@@ -107,6 +107,7 @@ test('OpenAPI paths and methods match every implemented API and health route onl
     ['POST', '/api/offers', '/api/offers'],
     ['GET', '/api/offers/offer_1', '/api/offers/{id}'],
     ['POST', '/api/offers/offer_1/publish', '/api/offers/{id}/publish'],
+    ['POST', '/api/offers/offer_1/withdraw', '/api/offers/{id}/withdraw'],
     ['POST', '/api/offers/offer_1/payment', '/api/offers/{id}/payment'],
     ['GET', '/api/offers/offer_1/status', '/api/offers/{id}/status'],
     ['GET', '/api/purchases/purchase_1/status', '/api/purchases/{id}/status'],

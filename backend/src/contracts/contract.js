@@ -36,10 +36,19 @@ const paymentProgress = object({
 
 const offerResponse = object({
   id, creator_pubkey: hex, terms: ref('Terms'),
-  status: { type: 'string', enum: ['draft', 'publishing', 'published', 'licensing', 'licensed'] },
+  status: { type: 'string', enum: ['draft', 'publishing', 'published', 'licensing', 'licensed', 'withdrawn'] },
   event_id: nullable(hex), created_at: integer, video_id: id, payment: paymentProgress,
-  license_event_id: hex, licensed_at: integer
+  license_event_id: hex, licensed_at: integer, withdrawn_at: integer,
+  withdrawn_reason: { type: 'string', enum: ['revised', 'no_longer_available', 'rights_issue', 'other'] },
+  superseded_by: id, external_payment: { type: 'object' }, preview_url: { type: 'string' }, thumbnail_url: { type: 'string' }
 }, ['id', 'creator_pubkey', 'terms', 'status', 'event_id', 'created_at']);
+// What anyone but the creator sees of a taken-down offer.
+const withdrawnOffer = object({
+  id, status: { const: 'withdrawn' }, withdrawn_at: nullable(integer), superseded_by: nullable(id)
+});
+const withdrawRequest = object({
+  reason: { type: 'string', enum: ['revised', 'no_longer_available', 'rights_issue', 'other'] }
+}, []);
 const offerDraft = {
   ...schemas.OfferDraft,
   oneOf: [
@@ -102,6 +111,9 @@ export const contract = {
       Terms: schemas.Terms,
       OfferDraft: offerDraft,
       Offer: offerResponse,
+      WithdrawnOffer: withdrawnOffer,
+      OfferView: { oneOf: [ref('Offer'), ref('WithdrawnOffer')] },
+      WithdrawRequest: withdrawRequest,
       SignedEvent: schemas.SignedEvent,
       EmptyObject: object({}),
       Discovery: schemas.Discovery,
@@ -161,7 +173,8 @@ export const contract = {
       parameters: [pathId],
       get: {
         tags: ['Offers'], operationId: 'getOffer', summary: 'Read an offer; private drafts require creator authorization',
-        security: optionalAuth, responses: { ...errors, '200': response('Offer details', 'Offer') }
+        description: 'A taken-down offer read by anyone but its creator returns only its id, status, withdrawal time and the newer offer that replaced it (superseded_by), if any.',
+        security: optionalAuth, responses: { ...errors, '200': response('Offer details', 'OfferView') }
       }
     },
     '/api/offers/{id}/publish': {
@@ -170,6 +183,17 @@ export const contract = {
         tags: ['Offers'], operationId: 'publishOffer', summary: 'Validate and queue the exact creator-signed offer',
         security: auth, parameters: [idempotencyKey], requestBody: request('SignedEvent', signedEventExample),
         responses: { ...errors, '202': response('Publication queued', 'Offer') }
+      }
+    },
+    '/api/offers/{id}/withdraw': {
+      parameters: [pathId],
+      post: {
+        tags: ['Offers'], operationId: 'withdrawOffer',
+        summary: 'Take a published offer down so brands can no longer find or purchase it',
+        description: 'Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer with terms.supersedes set to this offer instead; publishing it takes this offer down and links the two. The optional body records why.',
+        security: auth, parameters: [idempotencyKey],
+        requestBody: { required: false, content: json(ref('WithdrawRequest')) },
+        responses: { ...errors, '200': response('Offer withdrawn', 'Offer') }
       }
     },
     '/api/offers/{id}/payment': {

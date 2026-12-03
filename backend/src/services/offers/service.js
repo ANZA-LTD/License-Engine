@@ -11,10 +11,62 @@ import { mediaRef, previewUrl, thumbnailUrl } from '../media/cloudinary.js';
 import { resolveOfferSats } from '../payments/rates.js';
 
 const DISCOVERY_LIMIT = 50;
+const LICENSE_UNIT_DAYS = { days: 1, months: 30, years: 365 };
+export const WITHDRAW_REASONS = ['revised', 'no_longer_available', 'rights_issue', 'other'];
+
+// Seconds a licensed offer's full exclusivity runs, or Infinity when it lasts
+// for a perpetual license. null when the offer grants no full exclusivity.
+export function fullExclusivitySeconds(terms) {
+  const exclusivity = terms?.license?.exclusivity;
+  if (exclusivity?.type !== 'full') return null;
+  if (exclusivity.period_days) return exclusivity.period_days * 86400;
+  if (terms.duration?.type === 'fixed') return terms.duration.days * 86400;
+  const chosen = terms.license.duration;
+  return chosen.unit === 'perpetual' ? Infinity : chosen.count * LICENSE_UNIT_DAYS[chosen.unit] * 86400;
+}
 
 export function createOfferService({ store, verifyEvent, kind, attestorPubkey, attestorSecretKey = null,
   speedWebhookSecret, paymentProvider = null, zapPaymentProvider = null, paymentEnabled = true,
-  paymentNetwork = 'regtest', cloudinary = null, rateProvider = null, now = () => Math.floor(Date.now() / 1000) }) {
+  paymentNetwork = 'regtest', cloudinary = null, rateProvider = null, offerDeclaration = null,
+  now = () => Math.floor(Date.now() / 1000) }) {
+  // When the deployment publishes a rights declaration, every new offer must
+  // carry the creator's signed confirmation of its current version.
+  const checkDeclaration = terms => {
+    if (!offerDeclaration?.required) return;
+    const given = terms.declaration;
+    if (!given) throw new HttpError(400, 'DECLARATION_REQUIRED', 'Confirm the rights declaration before creating an offer.');
+    if (given.version !== offerDeclaration.version || given.sha256 !== offerDeclaration.sha256) {
+      throw new HttpError(409, 'DECLARATION_OUTDATED', 'The rights declaration has changed. Read and confirm the current version.');
+    }
+  };
+  // A revision must point at the creator's own offer that is live or taken
+  // down, and that no other offer has already replaced.
+  const checkSupersedes = async (terms, pubkey) => {
+    if (!terms.supersedes) return;
+    const previous = await store.getOffer(terms.supersedes);
+    if (!previous || previous.creator_pubkey !== pubkey) throw new HttpError(404, 'NOT_FOUND', 'The offer being revised was not found.');
+    if (!['published', 'withdrawn'].includes(previous.status)) {
+      throw new HttpError(409, 'OFFER_NOT_REVISABLE', 'Only a published or taken-down offer can be revised.');
+    }
+    if (previous.superseded_by) throw new HttpError(409, 'OFFER_ALREADY_REVISED', 'This offer has already been replaced by a newer one.');
+  };
+  // While a brand holds full exclusivity over a video, its creator cannot offer
+  // that video again.
+  const checkExclusivity = async videoId => {
+    if (!videoId || typeof store.listOffersByVideo !== 'function') return;
+    for (const offer of await store.listOffersByVideo(videoId)) {
+      if (!offer.license_event_id || !offer.licensed_at) continue;
+      const seconds = fullExclusivitySeconds(offer.terms);
+      if (seconds !== null && offer.licensed_at + seconds > now()) {
+        throw new HttpError(409, 'EXCLUSIVITY_ACTIVE', 'A brand holds exclusive rights to this video, so it cannot be offered again yet.');
+      }
+    }
+  };
+  const purchaseInProgress = async (tx, offer) => {
+    const legacyPaymentPending = offer.payment?.status === 'settled'
+      || (offer.payment?.status === 'pending' && !invoiceHasExpired(offer.payment));
+    return legacyPaymentPending || await tx.hasActivePurchase(offer.id, now());
+  };
   const input = (schema, body) => {
     try { validate(schema, body); } catch (error) { throw new HttpError(400, 'VALIDATION_ERROR', error.message); }
   };
@@ -170,7 +222,8 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
       offer_event_id: offerEvent.id,
       external_reference: attestation.externalReference,
       evidence_type: 'external-payment-attestation',
-      settled_at: attestation.settledAt
+      settled_at: attestation.settledAt,
+      ...(attestation.acceptanceDigest ? { acceptance_sha256: attestation.acceptanceDigest } : {})
     } });
     const signed = finalizeEvent(template, attestorSecretKey);
     if (signed.pubkey !== attestorPubkey) throw new HttpError(500, 'ATTESTOR_KEY_MISMATCH', 'The configured attestor key cannot sign this license event.');
@@ -218,6 +271,7 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
         const video = await store.getOwnedVideo(videoId, pubkey);
         if (!video) throw new HttpError(404, 'NOT_FOUND', 'Video not found.');
         if (video.status !== 'ready') throw new HttpError(409, 'VIDEO_NOT_READY', 'This video is still processing and cannot be offered yet.');
+        await checkExclusivity(videoId);
         terms = { ...rest, ...destination, content_url: previewUrl(mediaRef(video)), content_sha256: video.reference_sha256 };
       } else {
         terms = { ...rest, ...destination };
@@ -227,6 +281,8 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
         } catch { throw new HttpError(400, 'VALIDATION_ERROR', 'Content URL must be a valid public HTTPS reference.'); }
       }
       input('Terms', terms);
+      checkDeclaration(terms);
+      await checkSupersedes(terms, pubkey);
       return store.idempotent(`${pubkey}:POST:/offers:${key}`, digest, async tx => {
         const offer = { id: randomUUID(), creator_pubkey: pubkey, terms, status: 'draft', event_id: null,
           ...(videoId ? { video_id: videoId } : {}), created_at: now() };
@@ -256,7 +312,8 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
           preview_url: media ? previewUrl(media, undefined, watermark) : offer.terms.content_url,
           thumbnail_url: media ? thumbnailUrl(media, undefined, watermark) : null,
           duration_seconds: video?.duration_seconds ?? null,
-          license_duration: offer.terms.duration, price_sats: offer.terms.amount_sats ?? null,
+          license_duration: offer.terms.duration, license: offer.terms.license ?? null,
+          usage_rights: offer.terms.usage_rights ?? null, price_sats: offer.terms.amount_sats ?? null,
           price: offer.terms.price ?? null,
           status: offer.status, created_at: offer.created_at
         };
@@ -266,7 +323,18 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
       const stored = await store.getOffer(id);
       if (!stored) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
       if (stored.offerId) return { status: 200, body: stored };
-      if (!['published', 'licensing', 'licensed'].includes(stored.status) && stored.creator_pubkey !== pubkey) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
+      // A withdrawn offer stays readable so a brand holding its link is told it
+      // was taken down; it is no longer listed or purchasable.
+      if (!['published', 'licensing', 'licensed', 'withdrawn'].includes(stored.status) && stored.creator_pubkey !== pubkey) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
+      // To everyone but its creator a taken-down offer shows only that it is
+      // gone, and the newer offer that replaced it if there is one. Its terms,
+      // media and price are no longer shown, though the record is kept whole.
+      if (stored.status === 'withdrawn' && stored.creator_pubkey !== pubkey) {
+        return { status: 200, body: {
+          id: stored.id, status: 'withdrawn', withdrawn_at: stored.withdrawn_at ?? null,
+          superseded_by: stored.superseded_by ?? null
+        } };
+      }
       // Attach a watermarked preview (and thumbnail) when the offer references a
       // creator-owned video, mirroring the discover projection.
       let enriched = stored;
@@ -312,9 +380,59 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
             !isDeepStrictEqual(body.tags, expected.tags) || !isDeepStrictEqual(payload, JSON.parse(expected.content))) {
           throw new HttpError(400, 'INVALID_EVENT', 'Event must match the creator, configured kind, draft terms, tags, attestor, and timestamp policy.');
         }
+        // Publishing a revision takes the offer it replaces down in the same
+        // transaction and links the two, so brands holding the old link are
+        // pointed at the new one.
+        if (offer.terms.supersedes) {
+          const previous = await tx.getOfferForUpdate(offer.terms.supersedes);
+          if (!previous || previous.creator_pubkey !== pubkey) throw new HttpError(404, 'NOT_FOUND', 'The offer being revised was not found.');
+          if (previous.superseded_by && previous.superseded_by !== offer.id) {
+            throw new HttpError(409, 'OFFER_ALREADY_REVISED', 'This offer has already been replaced by a newer one.');
+          }
+          if (!['published', 'withdrawn'].includes(previous.status)) {
+            throw new HttpError(409, 'OFFER_NOT_REVISABLE', 'The offer being revised has been licensed or is no longer revisable.');
+          }
+          if (previous.status === 'published' && await purchaseInProgress(tx, previous)) {
+            throw new HttpError(409, 'PURCHASE_IN_PROGRESS', 'A brand is paying for the offer being revised right now. Try again in an hour.');
+          }
+          await tx.updateOffer({
+            ...previous, superseded_by: offer.id,
+            ...(previous.status === 'published' ? { status: 'withdrawn', withdrawn_at: now(), withdrawn_reason: 'revised' } : {})
+          });
+        }
         const next = { ...offer, status: 'publishing', event_id: body.id };
         await tx.queueOffer(next, body);
         return { status: 202, body: next };
+      });
+    },
+    /**
+     * The creator takes a published offer down. It leaves discovery and can no
+     * longer be purchased (every purchase path requires status "published"),
+     * but the record is kept. A signed offer cannot be edited, so the creator
+     * publishes a new offer, for the same or a corrected video, instead.
+     */
+    async withdraw({ id, pubkey, body, key, digest }) {
+      const reason = body && typeof body === 'object' ? body.reason : undefined;
+      if (reason !== undefined && !WITHDRAW_REASONS.includes(reason)) {
+        throw new HttpError(400, 'VALIDATION_ERROR', `reason must be one of ${WITHDRAW_REASONS.join(', ')}.`);
+      }
+      return store.idempotent(`${pubkey}:POST:/offers/${id}/withdraw:${key}`, digest, async tx => {
+        const offer = await tx.getOfferForUpdate(id);
+        if (!offer) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
+        if (offer.creator_pubkey !== pubkey) throw new HttpError(403, 'FORBIDDEN', 'Only the creator can take this offer down.');
+        if (offer.status === 'withdrawn') return { status: 200, body: offer };
+        if (offer.license_event_id || ['licensing', 'licensed'].includes(offer.status)) {
+          throw new HttpError(409, 'OFFER_ALREADY_LICENSED', 'This offer has already been licensed, so it cannot be taken down.');
+        }
+        if (offer.status !== 'published') {
+          throw new HttpError(409, 'OFFER_NOT_PUBLISHED', 'Only a published offer can be taken down.');
+        }
+        if (await purchaseInProgress(tx, offer)) {
+          throw new HttpError(409, 'PURCHASE_IN_PROGRESS', 'A brand is paying for this offer right now. Try again in an hour.');
+        }
+        const next = { ...offer, status: 'withdrawn', withdrawn_at: now(), ...(reason ? { withdrawn_reason: reason } : {}) };
+        await tx.updateOffer(next);
+        return { status: 200, body: next };
       });
     },
     async createPayment(id, request = {}) {
@@ -492,11 +610,17 @@ async consumeDownloadGrant(input) {
      */
     async externalPaymentAttestation({ id, body }) {
       if (!body || typeof body !== 'object') throw new HttpError(400, 'VALIDATION_ERROR', 'Attestation body must be JSON.');
-      const { offerId, offerEventId, externalReference, settledAt, credentialToken } = body;
+      const { offerId, offerEventId, externalReference, settledAt, credentialToken, acceptanceDigest } = body;
       if (offerId !== id || typeof externalReference !== 'string' || !/^[A-Za-z0-9_.:-]{8,200}$/.test(externalReference)
         || !Number.isInteger(settledAt) || settledAt <= 0
         || typeof credentialToken !== 'string' || !/^[0-9a-f]{64}$/.test(credentialToken)) {
         throw new HttpError(400, 'VALIDATION_ERROR', 'Attestation requires offerId matching the route, externalReference, settledAt and a 64-hex credentialToken.');
+      }
+      // Optional: the digest of the buyer's signed acceptance kept by the
+      // payment service. It is written into the signed license event.
+      if (acceptanceDigest !== undefined && acceptanceDigest !== null
+        && (typeof acceptanceDigest !== 'string' || !/^[0-9a-f]{64}$/.test(acceptanceDigest))) {
+        throw new HttpError(400, 'VALIDATION_ERROR', 'acceptanceDigest must be a 64-hex SHA-256 digest.');
       }
       if (!attestorSecretKey) throw new HttpError(503, 'LICENSE_ATTESTOR_NOT_CONFIGURED', 'The license attestor is not configured.');
       const offer = await store.getOffer(offerId);
@@ -509,7 +633,7 @@ async consumeDownloadGrant(input) {
       const result = await store.recordExternalLicense({
         offerId, eventId: offer.event_id, externalReference, settledAt,
         credentialTokenHash: sha256Hex(credentialToken),
-        buildEvent: () => signExternalLicense(offerEvent, { externalReference, settledAt })
+        buildEvent: () => signExternalLicense(offerEvent, { externalReference, settledAt, acceptanceDigest: acceptanceDigest || null })
       });
       return { status: result.created ? 201 : 200, body: {
         offerId, licenseEventId: result.offer.license_event_id, alreadyLicensed: !result.created

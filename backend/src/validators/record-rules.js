@@ -1,3 +1,6 @@
+// Days per license duration unit. A month is 30 days and a year 365, so a
+// license's end date is exact and stated in days in the signed terms.
+export const LICENSE_UNIT_DAYS = { days: 1, months: 30, years: 365 };
 // Cross-field invariants in addition to JSON Schema shape validation.
 export function validateRecordRules(name, value) {
   const check = (condition, message) => {
@@ -26,6 +29,35 @@ export function validateRecordRules(name, value) {
     if (value.status === 'paid') check(value.payment_id !== null && value.license_id !== null,
       'paid order requires payment and license references');
     else check(value.license_id === null, 'unpaid order must not have a license');
+  }
+  if ((name === 'Terms' || name === 'OfferDraft') && value.license) {
+    // The structured duration is what the creator chose; `duration` is the
+    // day count the license expiry is computed from. They must say the same.
+    const license = value.license;
+    const chosen = license.duration;
+    let termDays = null;
+    if (chosen.unit === 'perpetual') {
+      check(value.duration?.type === 'perpetual', 'a perpetual license must have a perpetual duration');
+    } else {
+      termDays = chosen.count * LICENSE_UNIT_DAYS[chosen.unit];
+      check(termDays <= 36500, 'license duration cannot exceed 100 years');
+      check(value.duration?.type === 'fixed' && value.duration.days === termDays,
+        'duration.days must equal the license duration in days');
+    }
+    // An exclusivity period cannot outlast the license it belongs to.
+    const period = license.exclusivity?.period_days;
+    if (period !== undefined && termDays !== null) {
+      check(period <= termDays, 'the exclusivity period cannot be longer than the license');
+    }
+    // Paid ads through the creator's account only make sense when paid use is licensed.
+    if (license.creator_account_ads) {
+      check(['paid_digital', 'all_media'].includes(license.usage),
+        'ads through the creator account require a usage that includes paid advertising');
+    }
+    const restricted = license.restricted_categories ?? [];
+    if (license.competitors !== undefined) {
+      check(restricted.includes('competitors'), 'named competitors require the competitors restriction');
+    }
   }
   if (name === 'OfferDraft') {
     // The content reference is either supplied whole or resolved from the

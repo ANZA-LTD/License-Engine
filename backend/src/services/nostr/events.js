@@ -59,6 +59,7 @@ export function buildLicenseEvent({ kind, attestorPubkey, offerEvent, settlement
   if (settlement.receipt_event_id) payload.zap_receipt_event_id = settlement.receipt_event_id;
   if (settlement.receiver_pubkey) payload.receiver_pubkey = settlement.receiver_pubkey;
   if (settlement.payment_network) payload.payment_network = settlement.payment_network;
+  if (settlement.acceptance_sha256) payload.acceptance_sha256 = settlement.acceptance_sha256;
   return envelope(kind, attestorPubkey, settlement.settled_at,
     [['e', offerEvent.id], ['p', offerEvent.pubkey], ['t', 'contentport-license-v1']], payload);
 }
