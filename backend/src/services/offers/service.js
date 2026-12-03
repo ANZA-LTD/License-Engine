@@ -256,7 +256,8 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
           preview_url: media ? previewUrl(media, undefined, watermark) : offer.terms.content_url,
           thumbnail_url: media ? thumbnailUrl(media, undefined, watermark) : null,
           duration_seconds: video?.duration_seconds ?? null,
-          license_duration: offer.terms.duration, price_sats: offer.terms.amount_sats ?? null,
+          license_duration: offer.terms.duration, license: offer.terms.license ?? null,
+          usage_rights: offer.terms.usage_rights ?? null, price_sats: offer.terms.amount_sats ?? null,
           price: offer.terms.price ?? null,
           status: offer.status, created_at: offer.created_at
         };
@@ -266,7 +267,9 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
       const stored = await store.getOffer(id);
       if (!stored) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
       if (stored.offerId) return { status: 200, body: stored };
-      if (!['published', 'licensing', 'licensed'].includes(stored.status) && stored.creator_pubkey !== pubkey) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
+      // A withdrawn offer stays readable so a brand holding its link is told it
+      // was taken down; it is no longer listed or purchasable.
+      if (!['published', 'licensing', 'licensed', 'withdrawn'].includes(stored.status) && stored.creator_pubkey !== pubkey) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
       // Attach a watermarked preview (and thumbnail) when the offer references a
       // creator-owned video, mirroring the discover projection.
       let enriched = stored;
@@ -315,6 +318,34 @@ export function createOfferService({ store, verifyEvent, kind, attestorPubkey, a
         const next = { ...offer, status: 'publishing', event_id: body.id };
         await tx.queueOffer(next, body);
         return { status: 202, body: next };
+      });
+    },
+    /**
+     * The creator takes a published offer down. It leaves discovery and can no
+     * longer be purchased (every purchase path requires status "published"),
+     * but the record is kept. A signed offer cannot be edited, so the creator
+     * publishes a new offer, for the same or a corrected video, instead.
+     */
+    async withdraw({ id, pubkey, key, digest }) {
+      return store.idempotent(`${pubkey}:POST:/offers/${id}/withdraw:${key}`, digest, async tx => {
+        const offer = await tx.getOfferForUpdate(id);
+        if (!offer) throw new HttpError(404, 'NOT_FOUND', 'Offer not found.');
+        if (offer.creator_pubkey !== pubkey) throw new HttpError(403, 'FORBIDDEN', 'Only the creator can take this offer down.');
+        if (offer.status === 'withdrawn') return { status: 200, body: offer };
+        if (offer.license_event_id || ['licensing', 'licensed'].includes(offer.status)) {
+          throw new HttpError(409, 'OFFER_ALREADY_LICENSED', 'This offer has already been licensed, so it cannot be taken down.');
+        }
+        if (offer.status !== 'published') {
+          throw new HttpError(409, 'OFFER_NOT_PUBLISHED', 'Only a published offer can be taken down.');
+        }
+        const legacyPaymentPending = offer.payment?.status === 'settled'
+          || (offer.payment?.status === 'pending' && !invoiceHasExpired(offer.payment));
+        if (legacyPaymentPending || await tx.hasActivePurchase(id, now())) {
+          throw new HttpError(409, 'PURCHASE_IN_PROGRESS', 'A brand is paying for this offer right now. Try again in an hour.');
+        }
+        const next = { ...offer, status: 'withdrawn', withdrawn_at: now() };
+        await tx.updateOffer(next);
+        return { status: 200, body: next };
       });
     },
     async createPayment(id, request = {}) {

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle, ExternalLink, Calendar, Download } from "lucide-react";
+import { CheckCircle, ExternalLink, Calendar, Download, EyeOff, RefreshCw } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -11,11 +11,12 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { ContentPreview } from "@/components/offer/ContentPreview";
 import { VerificationCard } from "@/components/offer/VerificationCard";
 import { LicenseDetails } from "@/components/offer/LicenseDetails";
-import { getMyOffer, getOffer, issueDownloadGrant, issueExternalDownloadGrant, consumeDownloadGrant, getStoredPurchaseId, getStoredDownloadGrant } from "@/lib/api";
+import { getMyOffer, getOffer, withdrawOffer, issueDownloadGrant, issueExternalDownloadGrant, consumeDownloadGrant, getStoredPurchaseId, getStoredDownloadGrant } from "@/lib/api";
 import { Offer } from "@/lib/types";
 import { PurchaseOptions } from "@/components/payment/PurchaseOptions";
 import { getStoredExternalCredential, storeExternalCredential } from "@/lib/checkout";
 import { formatPrice } from "@/lib/price";
+import { probeSigner, subscribeSigner } from "@/lib/nostr";
 
 /**
  * Screen 3 (Public Offer Page) AND Screen 5 (Licensed Confirmation) share
@@ -89,12 +90,23 @@ export default function OfferPage() {
 
   if (offer.status === "LICENSED") return <LicensedView offer={offer} />;
   if (offer.status === "PAYMENT_ATTESTED" || offer.status === "PAYMENT_SETTLED") return <PaymentConfirmedView offer={offer} />;
-  return <PublicOfferView offer={offer} />;
+  return <PublicOfferView offer={offer} onChange={setOffer} />;
 }
 
 /** Screen 3 — Brand-facing offer detail. Also used for a creator's own draft. */
 const PENDING_EVENT = "Pending relay acknowledgement";
-function PublicOfferView({ offer }: { offer: Offer }) {
+function PublicOfferView({ offer, onChange }: { offer: Offer; onChange: (offer: Offer) => void }) {
+  // The creator viewing their own offer gets the controls to take it down or
+  // to revise and republish it. Everyone else sees the brand view.
+  const [viewer, setViewer] = useState<string | null>(null);
+  useEffect(() => {
+    const read = (probe: Awaited<ReturnType<typeof probeSigner>>) =>
+      setViewer(probe.status === "connected" ? probe.pubkey : null);
+    void probeSigner().then(read);
+    return subscribeSigner(read);
+  }, []);
+  const isCreator = viewer !== null && viewer === offer.creatorPubkey;
+  const withdrawn = offer.status === "WITHDRAWN";
   return (
     <main>
       <Navbar backHref="/" verified />
@@ -132,8 +144,22 @@ function PublicOfferView({ offer }: { offer: Offer }) {
               brand can license it.
             </div>
           )}
-          {(offer.status === "OPEN" || offer.status === "PAYMENT_PENDING") && offer.nostrEventId !== PENDING_EVENT && (
+          {withdrawn && (
+            <div className="mt-6 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+              <p className="flex items-center gap-2 font-medium">
+                <EyeOff size={16} /> This offer has been taken down by the creator.
+              </p>
+              <p className="mt-1">
+                It is no longer listed and cannot be licensed.
+                {!isCreator && " The creator may publish an updated version."}
+              </p>
+            </div>
+          )}
+          {!isCreator && (offer.status === "OPEN" || offer.status === "PAYMENT_PENDING") && offer.nostrEventId !== PENDING_EVENT && (
             <PurchaseOptions offer={offer} resume={offer.status === "PAYMENT_PENDING"} />
+          )}
+          {isCreator && offer.nostrEventId !== PENDING_EVENT && (
+            <CreatorControls offer={offer} onChange={onChange} />
           )}
         </Card>
 
@@ -144,6 +170,73 @@ function PublicOfferView({ offer }: { offer: Offer }) {
         )}
       </div>
     </main>
+  );
+}
+
+/**
+ * The creator's controls on their own offer. A published offer cannot be
+ * edited (its terms are signed), so to change it the creator takes it down,
+ * which hides it from brands, and then republishes with the terms pre-filled.
+ */
+function CreatorControls({ offer, onChange }: { offer: Offer; onChange: (offer: Offer) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const republishHref = offer.videoId
+    ? `/create?videoId=${encodeURIComponent(offer.videoId)}&from=${encodeURIComponent(offer.offerId)}`
+    : null;
+
+  async function takeDown() {
+    const confirmed = window.confirm(
+      "Take this offer down?\n\nBrands will no longer see it or be able to buy it. You can then republish it with the same terms, on the same video or a corrected one.",
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await withdrawOffer(offer.offerId);
+      onChange(await getMyOffer(offer.offerId));
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The offer could not be taken down.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (offer.status === "WITHDRAWN") {
+    return republishHref ? (
+      <div className="mt-6 border-t border-border pt-6">
+        <p className="mb-3 text-sm text-text-secondary">
+          Publish an updated offer with these same terms. You can change anything
+          the brand asked for, and use this video or a corrected upload.
+        </p>
+        <Link
+          href={republishHref}
+          className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700"
+        >
+          <RefreshCw size={16} /> Revise &amp; republish
+        </Link>
+      </div>
+    ) : null;
+  }
+
+  if (offer.status !== "OPEN") return null;
+  return (
+    <div className="mt-6 border-t border-border pt-6">
+      <p className="text-sm font-semibold text-text-primary">This is your offer</p>
+      <p className="mb-3 mt-1 text-sm text-text-secondary">
+        Published offers can’t be edited. If a brand asked for changes, take this
+        offer down so nobody buys the old version, then republish it.
+      </p>
+      {error && <p className="mb-3 text-sm font-medium text-red-600">{error}</p>}
+      <button
+        type="button"
+        onClick={takeDown}
+        disabled={busy}
+        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        <EyeOff size={16} /> {busy ? "Taking down…" : "Take down offer"}
+      </button>
+    </div>
   );
 }
 

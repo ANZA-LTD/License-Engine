@@ -6,7 +6,8 @@ import { originalUrl, previewUrl, thumbnailUrl, mediaRef, ALLOWED_FORMATS, RESOU
 const UPLOAD_SESSION_TTL = 3600;
 
 const summary = row => ({
-  offer_id: row.id, status: row.status, price_sats: row.amount_sats ?? null, price: row.price ?? null, created_at: row.created_at
+  offer_id: row.id, status: row.status, price_sats: row.amount_sats ?? null, price: row.price ?? null,
+  license_duration: row.duration ?? null, license: row.license ?? null, created_at: row.created_at
 });
 const attachOffers = rows => rows.map(summary);
 

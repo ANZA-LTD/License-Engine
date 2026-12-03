@@ -299,6 +299,18 @@ export class PostgresOfferStore {
         insertOffer: offer => client.query('INSERT INTO offers(id, document, video_id) VALUES ($1, $2, $3)',
           [offer.id, offer, PostgresOfferStore.videoId(offer)]),
         getOfferForUpdate: async id => (await client.query('SELECT document FROM offers WHERE id = $1 FOR UPDATE', [id])).rows[0]?.document,
+        updateOffer: offer => client.query('UPDATE offers SET document = $2 WHERE id = $1', [offer.id, offer]),
+        // A Lightning purchase still being created, or one whose invoice could
+        // still be (or recently have been) paid: an hour of grace after expiry
+        // leaves time for the receipt of a payment made just before it. The
+        // purchase reservation locks the same offer row, so this check and a
+        // concurrent reservation are serialised.
+        hasActivePurchase: async (offerId, now) => (await client.query(
+          `SELECT 1 FROM zap_purchases WHERE offer_id = $1 AND (
+             (status = 'creating' AND creation_lease_until > $2)
+             OR (status = 'pending' AND (invoice_expires_at IS NULL OR invoice_expires_at + 3600 > $2))
+           ) LIMIT 1`, [offerId, now]
+        )).rowCount > 0,
         insertVideo: video => client.query('INSERT INTO videos(id, owner_public_key, document) VALUES ($1, $2, $3)',
           [video.id, video.owner_public_key, video]),
         issueUploadSession: session => client.query('INSERT INTO upload_sessions(id, owner_public_key, expires_at) VALUES ($1, $2, to_timestamp($3::double precision))',

@@ -1,6 +1,6 @@
-import { User, Calendar, ShieldQuestion, Tag } from "lucide-react";
+import { User, Calendar, ShieldQuestion, Tag, Clock, Megaphone, Wand2 } from "lucide-react";
 import { Offer } from "@/lib/types";
-import { LICENSE_TYPE_LABELS } from "@/lib/licenseTypes";
+import { describeDurationChoice, EDIT_OPTIONS, USAGE_OPTIONS } from "@/lib/licenseTerms";
 import { formatPrice } from "@/lib/price";
 
 /**
@@ -9,24 +9,39 @@ import { formatPrice } from "@/lib/price";
  * show almost the same fields, so this is shared rather than duplicated.
  */
 export function LicenseDetails({ offer, brandLabel = "Licensed To" }: { offer: Offer; brandLabel?: string }) {
+  const { license } = offer;
   return (
-    <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
-      <Field icon={<User size={14} />} label={brandLabel} value={offer.brandName} />
-      <Field
-        icon={<Calendar size={14} />}
-        label="License"
-        value={LICENSE_TYPE_LABELS[offer.licenseType]}
-      />
-      <Field
-        icon={<ShieldQuestion size={14} />}
-        label="Rights"
-        value={offer.licenseDescription}
-      />
-      <Field
-        icon={<Tag size={14} />}
-        label="Price"
-        value={formatPrice(offer.price, offer.priceSats)}
-      />
+    <div className="space-y-6">
+      <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
+        <Field icon={<User size={14} />} label={brandLabel} value={offer.brandName} />
+        <Field icon={<Calendar size={14} />} label="License" value={offer.licenseName} />
+        <Field icon={<Tag size={14} />} label="Price" value={formatPrice(offer.price, offer.priceSats)} />
+      </div>
+
+      {license && (
+        <div className="grid grid-cols-1 gap-4 rounded-lg bg-surface p-4 sm:grid-cols-3">
+          <Field icon={<Clock size={14} />} label="Duration" value={describeDurationChoice(license.duration)} />
+          <Field
+            icon={<Megaphone size={14} />}
+            label="Usage"
+            value={USAGE_OPTIONS.find((o) => o.value === license.usage)?.label ?? license.usage}
+          />
+          <Field
+            icon={<Wand2 size={14} />}
+            label="Edits"
+            value={EDIT_OPTIONS.find((o) => o.value === license.edits)?.label ?? license.edits}
+          />
+        </div>
+      )}
+
+      <div>
+        <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary">
+          <ShieldQuestion size={14} /> Rights &amp; terms
+        </p>
+        <p className="whitespace-pre-line text-sm text-text-primary [overflow-wrap:anywhere]">
+          {offer.licenseDescription}
+        </p>
+      </div>
     </div>
   );
 }
@@ -41,11 +56,11 @@ function Field({
   value: string;
 }) {
   return (
-    <div>
+    <div className="min-w-0">
       <p className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-text-secondary">
         {icon} {label}
       </p>
-      <p className="text-sm font-medium text-text-primary">{value}</p>
+      <p className="text-sm font-medium text-text-primary [overflow-wrap:anywhere]">{value}</p>
     </div>
   );
 }

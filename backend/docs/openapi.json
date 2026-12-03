@@ -143,6 +143,72 @@
                 "additionalProperties": false
               }
             ]
+          },
+          "license": {
+            "type": "object",
+            "properties": {
+              "duration": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "days",
+                          "months",
+                          "years"
+                        ]
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 36500
+                      }
+                    },
+                    "required": [
+                      "unit",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "const": "perpetual"
+                      }
+                    },
+                    "required": [
+                      "unit"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "usage": {
+                "type": "string",
+                "enum": [
+                  "organic_social",
+                  "owned_channels",
+                  "paid_digital",
+                  "all_media"
+                ]
+              },
+              "edits": {
+                "type": "string",
+                "enum": [
+                  "standard",
+                  "ai_assisted"
+                ]
+              }
+            },
+            "required": [
+              "duration",
+              "usage",
+              "edits"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -272,6 +338,72 @@
               }
             ]
           },
+          "license": {
+            "type": "object",
+            "properties": {
+              "duration": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "type": "string",
+                        "enum": [
+                          "days",
+                          "months",
+                          "years"
+                        ]
+                      },
+                      "count": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 36500
+                      }
+                    },
+                    "required": [
+                      "unit",
+                      "count"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "unit": {
+                        "const": "perpetual"
+                      }
+                    },
+                    "required": [
+                      "unit"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "usage": {
+                "type": "string",
+                "enum": [
+                  "organic_social",
+                  "owned_channels",
+                  "paid_digital",
+                  "all_media"
+                ]
+              },
+              "edits": {
+                "type": "string",
+                "enum": [
+                  "standard",
+                  "ai_assisted"
+                ]
+              }
+            },
+            "required": [
+              "duration",
+              "usage",
+              "edits"
+            ],
+            "additionalProperties": false
+          },
           "video_id": {
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{1,100}$"
@@ -341,7 +473,8 @@
               "publishing",
               "published",
               "licensing",
-              "licensed"
+              "licensed",
+              "withdrawn"
             ]
           },
           "event_id": {
@@ -430,6 +563,11 @@
             "pattern": "^[0-9a-f]{64}$"
           },
           "licensed_at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "withdrawn_at": {
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
@@ -617,6 +755,92 @@
                     }
                   ]
                 },
+                "license": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "duration": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "unit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "days",
+                                    "months",
+                                    "years"
+                                  ]
+                                },
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 36500
+                                }
+                              },
+                              "required": [
+                                "unit",
+                                "count"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "unit": {
+                                  "const": "perpetual"
+                                }
+                              },
+                              "required": [
+                                "unit"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "usage": {
+                          "type": "string",
+                          "enum": [
+                            "organic_social",
+                            "owned_channels",
+                            "paid_digital",
+                            "all_media"
+                          ]
+                        },
+                        "edits": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "ai_assisted"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "duration",
+                        "usage",
+                        "edits"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "usage_rights": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000,
+                      "pattern": "\\S"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "price_sats": {
                   "anyOf": [
                     {
@@ -678,6 +902,8 @@
                 "thumbnail_url",
                 "duration_seconds",
                 "license_duration",
+                "license",
+                "usage_rights",
                 "price_sats",
                 "price",
                 "status",
@@ -989,7 +1215,8 @@
                     "publishing",
                     "published",
                     "licensing",
-                    "licensed"
+                    "licensed",
+                    "withdrawn"
                   ]
                 },
                 "price_sats": {
@@ -1030,6 +1257,120 @@
                     }
                   ]
                 },
+                "license_duration": {
+                  "anyOf": [
+                    {
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "const": "fixed"
+                            },
+                            "days": {
+                              "type": "integer",
+                              "minimum": 1,
+                              "maximum": 36500
+                            }
+                          },
+                          "required": [
+                            "type",
+                            "days"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "type": {
+                              "const": "perpetual"
+                            }
+                          },
+                          "required": [
+                            "type"
+                          ],
+                          "additionalProperties": false
+                        }
+                      ]
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "license": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "duration": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "unit": {
+                                  "type": "string",
+                                  "enum": [
+                                    "days",
+                                    "months",
+                                    "years"
+                                  ]
+                                },
+                                "count": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 36500
+                                }
+                              },
+                              "required": [
+                                "unit",
+                                "count"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "unit": {
+                                  "const": "perpetual"
+                                }
+                              },
+                              "required": [
+                                "unit"
+                              ],
+                              "additionalProperties": false
+                            }
+                          ]
+                        },
+                        "usage": {
+                          "type": "string",
+                          "enum": [
+                            "organic_social",
+                            "owned_channels",
+                            "paid_digital",
+                            "all_media"
+                          ]
+                        },
+                        "edits": {
+                          "type": "string",
+                          "enum": [
+                            "standard",
+                            "ai_assisted"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "duration",
+                        "usage",
+                        "edits"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "created_at": {
                   "type": "integer",
                   "minimum": 0,
@@ -1041,6 +1382,8 @@
                 "status",
                 "price_sats",
                 "price",
+                "license_duration",
+                "license",
                 "created_at"
               ],
               "additionalProperties": false
@@ -1240,7 +1583,8 @@
                           "publishing",
                           "published",
                           "licensing",
-                          "licensed"
+                          "licensed",
+                          "withdrawn"
                         ]
                       },
                       "price_sats": {
@@ -1281,6 +1625,120 @@
                           }
                         ]
                       },
+                      "license_duration": {
+                        "anyOf": [
+                          {
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "const": "fixed"
+                                  },
+                                  "days": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 36500
+                                  }
+                                },
+                                "required": [
+                                  "type",
+                                  "days"
+                                ],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "type": {
+                                    "const": "perpetual"
+                                  }
+                                },
+                                "required": [
+                                  "type"
+                                ],
+                                "additionalProperties": false
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "license": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "duration": {
+                                "oneOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "unit": {
+                                        "type": "string",
+                                        "enum": [
+                                          "days",
+                                          "months",
+                                          "years"
+                                        ]
+                                      },
+                                      "count": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 36500
+                                      }
+                                    },
+                                    "required": [
+                                      "unit",
+                                      "count"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "unit": {
+                                        "const": "perpetual"
+                                      }
+                                    },
+                                    "required": [
+                                      "unit"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              },
+                              "usage": {
+                                "type": "string",
+                                "enum": [
+                                  "organic_social",
+                                  "owned_channels",
+                                  "paid_digital",
+                                  "all_media"
+                                ]
+                              },
+                              "edits": {
+                                "type": "string",
+                                "enum": [
+                                  "standard",
+                                  "ai_assisted"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "duration",
+                              "usage",
+                              "edits"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
                       "created_at": {
                         "type": "integer",
                         "minimum": 0,
@@ -1292,6 +1750,8 @@
                       "status",
                       "price_sats",
                       "price",
+                      "license_duration",
+                      "license",
                       "created_at"
                     ],
                     "additionalProperties": false
@@ -2128,6 +2588,155 @@
         "responses": {
           "202": {
             "description": "Publication queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Offer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not permitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "State or idempotency conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request exceeds 64 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Use application/json",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Feature or dependency not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Invalid provider response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/offers/{id}/withdraw": {
+      "parameters": [
+        {
+          "name": "id",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{1,100}$"
+          }
+        }
+      ],
+      "post": {
+        "tags": [
+          "Offers"
+        ],
+        "operationId": "withdrawOffer",
+        "summary": "Take a published offer down so brands can no longer find or purchase it",
+        "description": "Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer instead.",
+        "security": [
+          {
+            "nostrAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{16,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Offer withdrawn",
             "content": {
               "application/json": {
                 "schema": {

@@ -146,6 +146,35 @@
               ]
             }
           }
+        },
+        {
+          "name": "Take a published offer down so brands can no longer find or purchase it",
+          "description": "Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer instead.",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}",
+                "type": "text",
+                "disabled": false
+              },
+              {
+                "key": "Authorization",
+                "value": "Nostr {{signedNip98Event}}",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/offers/:id/withdraw",
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{offerId}}"
+                }
+              ]
+            }
+          }
         }
       ]
     },

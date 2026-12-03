@@ -8,9 +8,9 @@
  * in the UI should need to change, since every component reads these types.
  */
 
-export type LicenseType = "30_DAY_SOCIAL" | "90_DAY_COMMERCIAL" | "PERPETUAL";
+import type { LicenseDuration, LicenseScope } from "./licenseTerms";
 
-export type OfferStatus = "OPEN" | "PAYMENT_PENDING" | "PAYMENT_ATTESTED" | "PAYMENT_SETTLED" | "LICENSED";
+export type OfferStatus = "OPEN" | "PAYMENT_PENDING" | "PAYMENT_ATTESTED" | "PAYMENT_SETTLED" | "LICENSED" | "WITHDRAWN";
 
 /** Full offer record — response shape of GET /api/offers/:offerId */
 export interface Offer {
@@ -26,9 +26,17 @@ export interface Offer {
   /** Signed fiat price, e.g. { currency: "KES", amount_minor: 400000 }. */
   price: { currency: string; amount_minor: number } | null;
   creatorLightningAddress?: string;
-  licenseType: LicenseType;
+  /** Display name of the license, e.g. "3-Year · Paid Online Ads". */
+  licenseName: string;
+  /** The creator's curated choices. Null for offers signed before curated licenses. */
+  license: LicenseScope | null;
+  licenseDuration: LicenseDuration;
   licenseDescription: string;
   status: OfferStatus;
+  /** The creator video this offer was made from, when there is one. */
+  videoId?: string;
+  /** Unix time the creator took the offer down (status WITHDRAWN). */
+  withdrawnAt?: number;
   nostrEventId: string;
   creatorHandle: string;
   creatorPubkey: string;
@@ -52,7 +60,7 @@ export interface CreateOfferPayload {
   priceKes: number;
   /** Optional: only needed to accept Bitcoin Lightning payments. */
   creatorLightningAddress: string;
-  licenseType: LicenseType;
+  license: LicenseScope;
   licenseDescription: string;
   /**
    * When set, the backend resolves the canonical media reference and fingerprint
@@ -137,9 +145,11 @@ export interface VideoRecord {
 /** The real offer rows behind a video, so offer state is never inferred from an id. */
 export interface OfferSummary {
   offer_id: string;
-  status: "draft" | "publishing" | "published" | "licensing" | "licensed";
+  status: "draft" | "publishing" | "published" | "licensing" | "licensed" | "withdrawn";
   price_sats: number | null;
   price: { currency: string; amount_minor: number } | null;
+  license_duration?: LicenseDuration | null;
+  license?: LicenseScope | null;
   created_at: number;
 }
 
@@ -210,7 +220,9 @@ export interface DiscoveryListing {
   preview_url: string;
   thumbnail_url: string | null;
   duration_seconds: number | null;
-  license_duration: { type: "fixed"; days: number } | { type: "perpetual" };
+  license_duration: LicenseDuration;
+  license?: LicenseScope | null;
+  usage_rights?: string | null;
   price_sats: number | null;
   price: { currency: string; amount_minor: number } | null;
   status: "published" | "licensing";

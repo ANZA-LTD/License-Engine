@@ -1,25 +1,37 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Input, Textarea, Select } from "@/components/ui/FormFields";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
-import { createOffer, getMyVideo } from "@/lib/api";
-import { LicenseType, CreateOfferPayload, OfferSummary } from "@/lib/types";
+import { createOffer, getMyOffer, getMyVideo, listMyVideos } from "@/lib/api";
+import { CreateOfferPayload, OfferSummary } from "@/lib/types";
 import { probeSigner, subscribeSigner, SignerProbe } from "@/lib/nostr";
 import { SignInPanel } from "@/components/signer/SignInPanel";
 import { canCreateOfferFromUploadedVideo } from "@/lib/offerAccess";
 import { fiatMinorToSats, useBtcRate } from "@/lib/price";
 import { loadCheckoutProvider, type CreatorCopy } from "@/lib/checkout";
 import {
-  LICENSE_TYPE_DESCRIPTIONS,
-  LICENSE_TYPE_LABELS,
-  LICENSE_TYPE_OPTIONS,
-} from "@/lib/licenseTypes";
+  DEFAULT_LICENSE,
+  DURATION_UNIT_OPTIONS,
+  DurationUnit,
+  EDIT_OPTIONS,
+  LicenseEdits,
+  LicenseScope,
+  LicenseUsage,
+  MAX_COUNT,
+  USAGE_OPTIONS,
+  describeDurationChoice,
+  durationError,
+  licenseDescription as generateDescription,
+  licenseName,
+  scopeFromLegacy,
+} from "@/lib/licenseTerms";
 
-type FormState = CreateOfferPayload;
+/** Everything the form edits except the license, which has its own state. */
+type FormState = Omit<CreateOfferPayload, "license" | "licenseDescription">;
 
 const EMPTY_FORM: FormState = {
   title: "",
@@ -28,20 +40,25 @@ const EMPTY_FORM: FormState = {
   brandName: "",
   priceKes: 0,
   creatorLightningAddress: "",
-  licenseType: "30_DAY_SOCIAL",
-  licenseDescription: LICENSE_TYPE_DESCRIPTIONS["30_DAY_SOCIAL"],
 };
 
-type Errors = Partial<Record<keyof FormState, string>>;
+type Errors = Partial<Record<keyof FormState | "licenseDuration" | "licenseDescription" | "video", string>>;
+
+const UNIT_START: Record<DurationUnit, string> = { days: "30", months: "3", years: "1" };
+
+/** Statuses that mean a video already has an offer a brand can see or is about to. */
+const ACTIVE_OFFER = new Set(["published", "licensing", "draft", "publishing"]);
 
 /** Spec section 9/10 — validates, shows a preview, then publishes via lib/api.createOffer. */
 export function OfferForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   // Arriving from a video card puts the selected video in the address. The form
   // then submits only its id, so the backend resolves the content reference and
   // fingerprint from the video record instead of trusting a pasted URL.
-  const rawVideoId = useSearchParams().get("videoId");
-  const videoId = rawVideoId?.trim() || null;
+  const videoId = searchParams.get("videoId")?.trim() || null;
+  // "Revise & republish": the taken-down offer whose terms pre-fill this form.
+  const fromOfferId = searchParams.get("from")?.trim() || null;
   const [linkedVideo, setLinkedVideo] = useState<{
     id: string;
     title: string;
@@ -63,12 +80,54 @@ export function OfferForm() {
   const [enrolled, setEnrolled] = useState(false);
   // Wording supplied by the checkout provider for its enrolled creators.
   const [creatorCopy, setCreatorCopy] = useState<CreatorCopy | null>(null);
+
+  // License choices. The count is kept as typed text so the field can be
+  // cleared while typing; it is validated before preview.
+  const [durationUnit, setDurationUnit] = useState<DurationUnit | "perpetual">(
+    DEFAULT_LICENSE.duration.unit,
+  );
+  const [durationCount, setDurationCount] = useState<string>(
+    DEFAULT_LICENSE.duration.unit === "perpetual" ? "" : String(DEFAULT_LICENSE.duration.count),
+  );
+  const [usage, setUsage] = useState<LicenseUsage>(DEFAULT_LICENSE.usage);
+  const [edits, setEdits] = useState<LicenseEdits>(DEFAULT_LICENSE.edits);
+  // The description is generated from the choices until the creator edits it.
+  const [customDescription, setCustomDescription] = useState<string | null>(null);
+
+  // Republishing: the offer being revised, and the creator's videos that can
+  // carry the new offer (the same video, or a corrected upload).
+  const [revising, setRevising] = useState<{ id: string; title: string; withdrawn: boolean } | null>(null);
+  const [videoChoices, setVideoChoices] = useState<{ id: string; title: string }[]>([]);
+
+  const license: LicenseScope = useMemo(
+    () => ({
+      duration:
+        durationUnit === "perpetual"
+          ? { unit: "perpetual" }
+          : { unit: durationUnit, count: Number(durationCount) },
+      usage,
+      edits,
+    }),
+    [durationUnit, durationCount, usage, edits],
+  );
+  const licenseDurationError = durationError(license.duration);
+  const generatedDescription = licenseDurationError ? "" : generateDescription(license);
+  const description = customDescription ?? generatedDescription;
+  const name = licenseDurationError ? "" : licenseName(license);
+
   const rate = useBtcRate("KES");
   const satsEstimate =
     rate && form.priceKes > 0 ? fiatMinorToSats(Math.round(form.priceKes) * 100, rate.btc_price_minor) : null;
 
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  function applyLicense(scope: LicenseScope) {
+    setDurationUnit(scope.duration.unit);
+    setDurationCount(scope.duration.unit === "perpetual" ? "" : String(scope.duration.count));
+    setUsage(scope.usage);
+    setEdits(scope.edits);
   }
 
   useEffect(() => {
@@ -111,6 +170,7 @@ export function OfferForm() {
 
     let cancelled = false;
     setVideoError(null);
+    setLinkedVideo(null);
     getMyVideo(videoId)
       .then((owned) => {
         if (cancelled) return;
@@ -121,13 +181,7 @@ export function OfferForm() {
           // Shown for context only. The server re-derives this value itself.
           contentUrl: owned.preview_url,
         }));
-        const existing = owned.offers.find(
-          (o) =>
-            o.status === "published" ||
-            o.status === "licensing" ||
-            o.status === "draft" ||
-            o.status === "publishing",
-        );
+        const existing = owned.offers.find((o) => ACTIVE_OFFER.has(o.status));
         setExistingOffer(existing ?? null);
       })
       .catch((cause) => {
@@ -143,17 +197,56 @@ export function OfferForm() {
     };
   }, [videoId]);
 
-  function handleLicenseTypeChange(type: LicenseType) {
-    setForm((prev) => ({
-      ...prev,
-      licenseType: type,
-      // Auto-fill the description, but don't clobber a description the
-      // creator has already hand-edited away from a previous default.
-      licenseDescription:
-        prev.licenseDescription === LICENSE_TYPE_DESCRIPTIONS[prev.licenseType]
-          ? LICENSE_TYPE_DESCRIPTIONS[type]
-          : prev.licenseDescription,
-    }));
+  // Revise & republish: copy the creator's own earlier offer into the form so
+  // they only change what the brand asked for. Waits for the signer so the
+  // offer is only used as a template by the creator who made it.
+  useEffect(() => {
+    if (!fromOfferId || !signerPubkey) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const previous = await getMyOffer(fromOfferId);
+        if (cancelled || previous.creatorPubkey !== signerPubkey) return;
+        setRevising({ id: previous.offerId, title: previous.title, withdrawn: previous.status === "WITHDRAWN" });
+        setForm((prev) => ({
+          ...prev,
+          title: previous.title,
+          description: previous.description,
+          brandName: previous.brandName,
+          priceKes: previous.price?.currency === "KES" ? Math.round(previous.price.amount_minor / 100) : prev.priceKes,
+          creatorLightningAddress: previous.creatorLightningAddress ?? "",
+        }));
+        const scope = previous.license ?? scopeFromLegacy(previous.licenseDuration);
+        applyLicense(scope);
+        // Keep a hand-written description; regenerate one that was generated.
+        setCustomDescription(
+          previous.license && previous.licenseDescription === generateDescription(previous.license)
+            ? null
+            : previous.licenseDescription,
+        );
+      } catch {
+        /* Without the template the creator simply fills the form in. */
+      }
+      try {
+        const videos = await listMyVideos();
+        if (cancelled) return;
+        setVideoChoices(
+          videos
+            .filter((entry) => entry.video.status === "ready" && !entry.offers.some((o) => ACTIVE_OFFER.has(o.status)))
+            .map((entry) => ({ id: entry.video.id, title: entry.video.title })),
+        );
+      } catch {
+        /* The current video stays selected. */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [fromOfferId, signerPubkey]);
+
+  function chooseVideo(id: string) {
+    const params = new URLSearchParams({ videoId: id, ...(fromOfferId ? { from: fromOfferId } : {}) });
+    router.replace(`/create?${params.toString()}`);
   }
 
   function validate(): boolean {
@@ -184,8 +277,11 @@ export function OfferForm() {
         "Check the format (name@domain), or leave this empty.";
     if (!Number.isInteger(form.priceKes) || form.priceKes <= 0)
       next.priceKes = "Enter a price in whole Kenyan shillings.";
-    if (!form.licenseDescription.trim())
+    if (licenseDurationError) next.licenseDuration = licenseDurationError;
+    if (!description.trim())
       next.licenseDescription = "License description is required.";
+    else if (description.trim().length > 2000)
+      next.licenseDescription = "Keep the license description under 2,000 characters.";
 
     setErrors(next);
     return Object.keys(next).length === 0;
@@ -208,6 +304,8 @@ export function OfferForm() {
     try {
       const res = await createOffer({
         ...form,
+        license,
+        licenseDescription: description,
         videoId: linkedVideo ? linkedVideo.id : undefined,
       });
       // BACKEND TEAM: res.publicUrl is returned by POST /api/offers — we use
@@ -251,8 +349,9 @@ export function OfferForm() {
         </h2>
         <p className="mb-4 text-sm text-text-secondary">
           A licensing offer for{" "}
-          <span className="font-medium">{linkedVideo?.title ?? "this video"}</span>
-          already exists, so a new one cannot be created from it.
+          <span className="font-medium">{linkedVideo?.title ?? "this video"}</span>{" "}
+          already exists, so a new one cannot be created from it. To change it,
+          take that offer down first, then choose Revise &amp; republish.
         </p>
         <Link
           href={`/offers/${existingOffer.offer_id}`}
@@ -272,7 +371,8 @@ export function OfferForm() {
         </h2>
         <p className="mb-6 text-sm text-text-secondary">
           Check the details below before publishing. Publishing creates a
-          public, shareable licensing offer.
+          public, shareable licensing offer. Once published it cannot be
+          edited: to change it you take it down and republish.
         </p>
 
         <SignerBanner signer={signer} />
@@ -309,14 +409,17 @@ export function OfferForm() {
               }
             />
           )}
+          <PreviewRow label="License" value={name} />
+          <PreviewRow label="Duration" value={describeDurationChoice(license.duration)} />
           <PreviewRow
-            label="License type"
-            value={LICENSE_TYPE_LABELS[form.licenseType]}
+            label="Usage"
+            value={USAGE_OPTIONS.find((o) => o.value === usage)?.label ?? usage}
           />
           <PreviewRow
-            label="License description"
-            value={form.licenseDescription}
+            label="Edits"
+            value={EDIT_OPTIONS.find((o) => o.value === edits)?.label ?? edits}
           />
+          <PreviewRow label="License description" value={description} />
         </dl>
 
         {submitError && (
@@ -345,9 +448,50 @@ export function OfferForm() {
     );
   }
 
+  const usageOption = USAGE_OPTIONS.find((o) => o.value === usage);
+  const editOption = EDIT_OPTIONS.find((o) => o.value === edits);
+  // Keep the current video selectable even if it is not in the eligible list.
+  const choices =
+    linkedVideo && !videoChoices.some((v) => v.id === linkedVideo.id)
+      ? [linkedVideo, ...videoChoices]
+      : videoChoices;
+
   return (
     <Card>
       <form onSubmit={handlePreview} className="space-y-5">
+        {revising && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+            <p className="font-medium">
+              {revising.withdrawn ? "Revising" : "Starting from"} “{revising.title}”
+            </p>
+            <p className="mt-1 text-emerald-800">
+              {revising.withdrawn
+                ? "Your previous terms are filled in. Change only what the brand asked for, then publish. The old offer stays taken down."
+                : "Your previous terms are filled in. Update the brand and anything else that is different, then publish."}
+            </p>
+          </div>
+        )}
+
+        {revising && choices.length > 0 && (
+          <Select
+            label="Video for this offer"
+            value={linkedVideo?.id ?? videoId ?? ""}
+            onChange={(e) => chooseVideo(e.target.value)}
+          >
+            {choices.map((video) => (
+              <option key={video.id} value={video.id}>
+                {video.title}
+              </option>
+            ))}
+          </Select>
+        )}
+        {revising && (
+          <p className="-mt-3 text-xs text-text-secondary">
+            Keep the same video if only the terms change. If you made a corrected
+            video, upload it from My Videos first and choose it here.
+          </p>
+        )}
+
         {videoId && (
           <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm">
             {linkedVideo ? (
@@ -408,42 +552,26 @@ export function OfferForm() {
           error={errors.brandName}
         />
 
-        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-          <Input
-            label="Price (KES)"
-            type="number"
-            min={1}
-            step={1}
-            inputMode="numeric"
-            placeholder="4000"
-            value={form.priceKes || ""}
-            onChange={(e) => update("priceKes", Number(e.target.value))}
-            error={errors.priceKes}
-            hint={
-              // Enrolled creators are paid through their provider, so sats are
-              // only mentioned when they also accept Bitcoin.
-              enrolled && !form.creatorLightningAddress.trim()
-                ? creatorCopy?.priceHint ?? "What the brand pays through your payment provider."
-                : satsEstimate
-                  ? `≈ ${satsEstimate.toLocaleString()} sats at today's rate. Bitcoin buyers pay the live equivalent.`
-                  : "Bitcoin buyers pay the live sats equivalent."
-            }
-          />
-
-          <Select
-            label="License Type"
-            value={form.licenseType}
-            onChange={(e) =>
-              handleLicenseTypeChange(e.target.value as LicenseType)
-            }
-          >
-            {LICENSE_TYPE_OPTIONS.map((type) => (
-              <option key={type} value={type}>
-                {LICENSE_TYPE_LABELS[type]}
-              </option>
-            ))}
-          </Select>
-        </div>
+        <Input
+          label="Price (KES)"
+          type="number"
+          min={1}
+          step={1}
+          inputMode="numeric"
+          placeholder="4000"
+          value={form.priceKes || ""}
+          onChange={(e) => update("priceKes", Number(e.target.value))}
+          error={errors.priceKes}
+          hint={
+            // Enrolled creators are paid through their provider, so sats are
+            // only mentioned when they also accept Bitcoin.
+            enrolled && !form.creatorLightningAddress.trim()
+              ? creatorCopy?.priceHint ?? "What the brand pays through your payment provider."
+              : satsEstimate
+                ? `≈ ${satsEstimate.toLocaleString()} sats at today's rate. Bitcoin buyers pay the live equivalent.`
+                : "Bitcoin buyers pay the live sats equivalent."
+          }
+        />
 
         <Input
           label={enrolled ? "Lightning Address (optional)" : "Creator Lightning Address"}
@@ -458,13 +586,128 @@ export function OfferForm() {
           error={errors.creatorLightningAddress}
         />
 
+        <fieldset className="space-y-5 rounded-xl border border-border p-4">
+          <legend className="px-1 text-sm font-semibold text-text-primary">
+            License terms
+          </legend>
+          <p className="-mt-2 text-xs text-text-secondary">
+            Choose how long, where, and how the brand may use your video. The
+            license name and description are written for you from these choices.
+          </p>
 
-        <Textarea
-          label="License Description"
-          value={form.licenseDescription}
-          onChange={(e) => update("licenseDescription", e.target.value)}
-          error={errors.licenseDescription}
-        />
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+            <Select
+              label="Duration"
+              value={durationUnit}
+              onChange={(e) => {
+                const next = e.target.value as DurationUnit | "perpetual";
+                setDurationUnit(next);
+                // A sensible starting number for the new unit; the creator can
+                // type any number (e.g. 3 years, 18 months).
+                if (next !== "perpetual") setDurationCount(UNIT_START[next]);
+              }}
+            >
+              {DURATION_UNIT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+            {durationUnit !== "perpetual" && (
+              <Input
+                label={`Number of ${durationUnit}`}
+                type="number"
+                min={1}
+                max={MAX_COUNT[durationUnit]}
+                step={1}
+                inputMode="numeric"
+                placeholder={durationUnit === "years" ? "3" : durationUnit === "months" ? "6" : "30"}
+                value={durationCount}
+                onChange={(e) => setDurationCount(e.target.value.replace(/[^0-9]/g, ""))}
+                error={errors.licenseDuration}
+                hint={
+                  licenseDurationError
+                    ? undefined
+                    : `${describeDurationChoice(license.duration)} from the date of purchase.`
+                }
+              />
+            )}
+          </div>
+          {durationUnit === "perpetual" && (
+            <p className="-mt-3 text-xs text-text-secondary">
+              No end date: the brand can use the video for as long as it wants,
+              within the usage you choose below.
+            </p>
+          )}
+
+          <div>
+            <Select
+              label="Usage (where the brand may use it)"
+              value={usage}
+              onChange={(e) => setUsage(e.target.value as LicenseUsage)}
+            >
+              {USAGE_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+            {usageOption && (
+              <p className="mt-1.5 text-xs text-text-secondary">{usageOption.summary}</p>
+            )}
+          </div>
+
+          <div>
+            <Select
+              label="Edits & AI"
+              value={edits}
+              onChange={(e) => setEdits(e.target.value as LicenseEdits)}
+            >
+              {EDIT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </Select>
+            {editOption && (
+              <p className="mt-1.5 text-xs text-text-secondary">{editOption.summary}</p>
+            )}
+            <p className="mt-1.5 text-xs text-text-secondary">
+              Always protected: brands can never train AI on your face or voice,
+              make a digital copy of you, or use AI to make you say or do
+              something you didn’t.
+            </p>
+          </div>
+
+          <div className="rounded-lg bg-surface px-4 py-3">
+            <p className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
+              License name
+            </p>
+            <p className="mt-0.5 text-sm font-semibold text-text-primary">
+              {name || "Enter a duration to see the license name"}
+            </p>
+          </div>
+
+          <div>
+            <Textarea
+              label="License Description"
+              rows={10}
+              value={description}
+              onChange={(e) => setCustomDescription(e.target.value)}
+              error={errors.licenseDescription}
+              hint="Written from your choices above. You can edit the wording if you need to."
+            />
+            {customDescription !== null && generatedDescription && (
+              <button
+                type="button"
+                onClick={() => setCustomDescription(null)}
+                className="mt-1.5 text-xs font-semibold text-brand hover:underline"
+              >
+                Reset to the wording for my choices
+              </button>
+            )}
+          </div>
+        </fieldset>
 
         <Button type="submit" fullWidth>
           Preview Offer →
@@ -508,7 +751,7 @@ function PreviewRow({ label, value }: { label: string; value: string }) {
       <dt className="text-xs font-semibold uppercase tracking-wide text-text-secondary">
         {label}
       </dt>
-      <dd className="mt-0.5 min-w-0 text-sm text-text-primary [overflow-wrap:anywhere]">{value}</dd>
+      <dd className="mt-0.5 min-w-0 whitespace-pre-line text-sm text-text-primary [overflow-wrap:anywhere]">{value}</dd>
     </div>
   );
 }

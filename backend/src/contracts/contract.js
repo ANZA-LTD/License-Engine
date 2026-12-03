@@ -36,9 +36,9 @@ const paymentProgress = object({
 
 const offerResponse = object({
   id, creator_pubkey: hex, terms: ref('Terms'),
-  status: { type: 'string', enum: ['draft', 'publishing', 'published', 'licensing', 'licensed'] },
+  status: { type: 'string', enum: ['draft', 'publishing', 'published', 'licensing', 'licensed', 'withdrawn'] },
   event_id: nullable(hex), created_at: integer, video_id: id, payment: paymentProgress,
-  license_event_id: hex, licensed_at: integer
+  license_event_id: hex, licensed_at: integer, withdrawn_at: integer
 }, ['id', 'creator_pubkey', 'terms', 'status', 'event_id', 'created_at']);
 const offerDraft = {
   ...schemas.OfferDraft,
@@ -170,6 +170,16 @@ export const contract = {
         tags: ['Offers'], operationId: 'publishOffer', summary: 'Validate and queue the exact creator-signed offer',
         security: auth, parameters: [idempotencyKey], requestBody: request('SignedEvent', signedEventExample),
         responses: { ...errors, '202': response('Publication queued', 'Offer') }
+      }
+    },
+    '/api/offers/{id}/withdraw': {
+      parameters: [pathId],
+      post: {
+        tags: ['Offers'], operationId: 'withdrawOffer',
+        summary: 'Take a published offer down so brands can no longer find or purchase it',
+        description: 'Creator only. The offer leaves discovery and every purchase path rejects it; the record is kept and its link reports it as withdrawn. Rejected with 409 once licensed or while a purchase is in progress. A signed offer cannot be edited: publish a new offer instead.',
+        security: auth, parameters: [idempotencyKey],
+        responses: { ...errors, '200': response('Offer withdrawn', 'Offer') }
       }
     },
     '/api/offers/{id}/payment': {

@@ -22,6 +22,15 @@ const licenseDuration = { oneOf: [
   object({ type: { const: 'fixed' }, days: { ...positive, maximum: 36500 } }),
   object({ type: { const: 'perpetual' } })
 ] };
+// Mirrors schemas.LicenseScope (kept standalone, per the convention above).
+const licenseScope = object({
+  duration: { oneOf: [
+    object({ unit: status('days', 'months', 'years'), count: { ...positive, maximum: 36500 } }),
+    object({ unit: { const: 'perpetual' } })
+  ] },
+  usage: status('organic_social', 'owned_channels', 'paid_digital', 'all_media'),
+  edits: status('standard', 'ai_assisted')
+});
 
 // The stored video. reference_sha256 is derived by the server from the
 // Cloudinary asset reference and is the authoritative fingerprint used in
@@ -55,9 +64,11 @@ const videoRecord = object({
 
 const offerSummary = object({
   offer_id: recordId,
-  status: status('draft', 'publishing', 'published', 'licensing', 'licensed'),
+  status: status('draft', 'publishing', 'published', 'licensing', 'licensed', 'withdrawn'),
   price_sats: nullable(positive),
   price: nullable(price),
+  license_duration: nullable(licenseDuration),
+  license: nullable(licenseScope),
   created_at: time
 });
 
@@ -85,6 +96,8 @@ const discoveryListing = object({
   thumbnail_url: nullable(https),
   duration_seconds: nullable({ ...time, minimum: 0 }),
   license_duration: licenseDuration,
+  license: nullable(licenseScope),
+  usage_rights: nullable(text),
   price_sats: nullable(positive),
   price: nullable(price),
   status: status('published', 'licensing'),

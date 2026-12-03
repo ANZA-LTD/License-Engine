@@ -14,10 +14,11 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, CheckCircle, FileClock, ShieldCheck, UserCircle2 } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, CheckCircle, EyeOff, FileClock, ShieldCheck, UserCircle2 } from "lucide-react";
 import { Navbar } from "@/components/layout/Navbar";
 import { UploadVideo } from "@/components/content/UploadVideo";
-import { formatDuration, listMyVideos, publishOffer } from "@/lib/api";
+import { formatDuration, listMyVideos, publishOffer, withdrawOffer } from "@/lib/api";
+import { nameForTerms } from "@/lib/licenseTerms";
 import { OfferSummary, OwnedVideo, VideoRecord } from "@/lib/types";
 import { formatPrice } from "@/lib/price";
 import { probeSigner, subscribeSigner, SignerProbe } from "@/lib/nostr";
@@ -35,6 +36,8 @@ type LibraryState = "loading" | "unauthenticated" | "ready" | "error";
 type CardState =
   | { kind: "available"; offer: OfferSummary }
   | { kind: "draft"; offer: OfferSummary }
+  | { kind: "licensed"; offer: OfferSummary }
+  | { kind: "withdrawn"; offer: OfferSummary }
   | { kind: "none"; offer: null };
 
 function cardState(offers: OfferSummary[]): CardState {
@@ -42,6 +45,9 @@ function cardState(offers: OfferSummary[]): CardState {
   if (live) return { kind: "available", offer: live };
   const pending = offers.find((offer) => offer.status === "draft" || offer.status === "publishing");
   if (pending) return { kind: "draft", offer: pending };
+  // Offers arrive newest first, so this is the most recent finished offer.
+  const latest = offers.find((offer) => offer.status === "licensed" || offer.status === "withdrawn");
+  if (latest) return latest.status === "licensed" ? { kind: "licensed", offer: latest } : { kind: "withdrawn", offer: latest };
   return { kind: "none", offer: null };
 }
 
@@ -56,6 +62,16 @@ const STATE_STYLE: Record<CardState["kind"], { label: string; classes: string; i
     classes: "bg-amber-100 text-amber-800",
     icon: <FileClock size={12} className="mr-1 inline" />,
   },
+  licensed: {
+    label: "Licensed",
+    classes: "bg-blue-100 text-blue-700",
+    icon: <BadgeCheck size={12} className="mr-1 inline" />,
+  },
+  withdrawn: {
+    label: "Taken down",
+    classes: "bg-slate-200 text-slate-700",
+    icon: <EyeOff size={12} className="mr-1 inline" />,
+  },
   none: { label: "No Offer", classes: "bg-slate-100 text-slate-600", icon: <></> },
 };
 
@@ -66,6 +82,7 @@ export default function CreatorProfilePage() {
   const [showUpload, setShowUpload] = useState(false);
   const [signer, setSigner] = useState<SignerProbe | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
+  const [withdrawing, setWithdrawing] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -108,6 +125,24 @@ export default function CreatorProfilePage() {
       setMessage(error instanceof Error ? error.message : "That offer could not be published.");
     } finally {
       setPublishing(null);
+    }
+  }
+
+  /** Takes a live offer off the marketplace so brands can't buy it. */
+  async function handleWithdraw(offerId: string) {
+    const confirmed = window.confirm(
+      "Take this offer down?\n\nBrands will no longer see it or be able to buy it. You can then republish it with the same terms, on the same video or a corrected one.",
+    );
+    if (!confirmed) return;
+    setWithdrawing(offerId);
+    setMessage(null);
+    try {
+      await withdrawOffer(offerId);
+      await refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "That offer could not be taken down.");
+    } finally {
+      setWithdrawing(null);
     }
   }
 
@@ -254,6 +289,13 @@ export default function CreatorProfilePage() {
                         const state = cardState(entry.offers);
                         if (state.kind === "draft") void handlePublish(state.offer.offer_id);
                       }}
+                      withdrawing={
+                        withdrawing !== null && withdrawing === cardState(entry.offers).offer?.offer_id
+                      }
+                      onWithdraw={() => {
+                        const state = cardState(entry.offers);
+                        if (state.kind === "available") void handleWithdraw(state.offer.offer_id);
+                      }}
                     />
                   ))}
                 </div>
@@ -266,14 +308,25 @@ export default function CreatorProfilePage() {
   );
 }
 
+const SECONDARY_BUTTON =
+  "flex w-full items-center justify-center rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-100";
+const primaryButton = (enabled: boolean) =>
+  `flex w-full items-center justify-center rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition ${
+    enabled ? "bg-blue-600 hover:bg-blue-700" : "pointer-events-none cursor-not-allowed bg-slate-400"
+  }`;
+
 function VideoCard({
   entry,
   publishing,
   onPublish,
+  withdrawing,
+  onWithdraw,
 }: {
   entry: OwnedVideo;
   publishing: boolean;
   onPublish: () => void;
+  withdrawing: boolean;
+  onWithdraw: () => void;
 }) {
   const { video } = entry;
   const state = cardState(entry.offers);
@@ -325,11 +378,63 @@ function VideoCard({
             </span>
           )}
         </div>
+        {state.kind !== "none" && state.offer.license_duration && (
+          <p className="-mt-2 truncate text-xs text-slate-500">
+            {nameForTerms(state.offer.license, state.offer.license_duration)}
+          </p>
+        )}
 
         {state.kind === "available" ? (
-          <p className="rounded-lg bg-slate-100 px-3 py-2 text-center text-xs font-medium text-slate-600">
-            Live on the marketplace. Brands can license this now.
-          </p>
+          <div className="space-y-2">
+            <p className="rounded-lg bg-slate-100 px-3 py-2 text-center text-xs font-medium text-slate-600">
+              Live on the marketplace. Brands can license this now.
+            </p>
+            <Link
+              href={`/offers/${state.offer.offer_id}`}
+              className={SECONDARY_BUTTON}
+            >
+              View offer
+            </Link>
+            {state.offer.status === "published" && (
+              <button
+                type="button"
+                onClick={onWithdraw}
+                disabled={withdrawing}
+                className="flex w-full items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {withdrawing ? "Taking down…" : "Take down offer"}
+              </button>
+            )}
+          </div>
+        ) : state.kind === "withdrawn" ? (
+          <div className="space-y-2">
+            <p className="rounded-lg bg-slate-100 px-3 py-2 text-center text-xs font-medium text-slate-600">
+              Hidden from brands. Republish it with the same terms when you are ready.
+            </p>
+            <Link href={`/offers/${state.offer.offer_id}`} className={SECONDARY_BUTTON}>
+              View offer
+            </Link>
+            <Link
+              href={`/create?videoId=${video.id}&from=${state.offer.offer_id}`}
+              aria-disabled={!ready}
+              className={primaryButton(ready)}
+            >
+              Revise &amp; republish
+            </Link>
+          </div>
+        ) : state.kind === "licensed" ? (
+          <div className="space-y-2">
+            <Link href={`/offers/${state.offer.offer_id}`} className={SECONDARY_BUTTON}>
+              View licensed offer
+            </Link>
+            <Link
+              href={`/create?videoId=${video.id}&from=${state.offer.offer_id}`}
+              aria-disabled={!ready}
+              className={primaryButton(ready)}
+            >
+              Offer to another brand
+            </Link>
+          </div>
         ) : state.kind === "draft" ? (
           <div className="space-y-2">
             <Link
