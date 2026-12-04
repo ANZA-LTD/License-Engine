@@ -7,10 +7,9 @@ import {
   creatorHandle,
   discoverOffers,
   formatDuration,
-  licenseType,
 } from "@/lib/api";
 import { DiscoveryListing } from "@/lib/types";
-import { LICENSE_TYPE_LABELS } from "@/lib/licenseTypes";
+import { nameForTerms } from "@/lib/licenseTerms";
 import { formatPrice } from "@/lib/price";
 
 type Filter = "all" | "short" | "long";
@@ -245,8 +244,7 @@ function OfferCard({ offer }: { offer: DiscoveryListing }) {
               License
             </p>
             <p className="text-sm font-semibold text-slate-800">
-              {LICENSE_TYPE_LABELS[licenseType(offer.license_duration)] ??
-                "Custom"}
+              {nameForTerms(offer.license, offer.license_duration)}
             </p>
           </div>
           <p className="text-base font-bold text-slate-900">

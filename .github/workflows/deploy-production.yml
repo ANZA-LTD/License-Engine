@@ -46,10 +46,12 @@ jobs:
       - run: |
           gcloud run deploy le-api --image $REGISTRY/le-api:${{ github.sha }} --region $REGION --platform managed \
             --allow-unauthenticated --service-account $RUNTIME_SA --add-cloudsql-instances $SQL_INSTANCE \
-            --set-env-vars "^|^NODE_ENV=production|APP_ENV=production|PAYMENT_NETWORK=mainnet|PAYMENT_ENABLED=true|PUBLIC_ORIGIN=https://api.anzaltd.com|CORS_ORIGINS=https://studio.anzaltd.com|NOSTR_RELAYS=wss://relay.damus.io,wss://nos.lol,wss://relay.nostr.band|NOSTR_OFFER_KIND=9998|NOSTR_ATTESTOR_PUBKEY=${{ vars.PROD_NOSTR_ATTESTOR_PUBKEY }}|CLOUDINARY_CLOUD_NAME=dgiocioqk|CLOUDINARY_FOLDER=anza/production/videos|CLOUDINARY_WATERMARK_LANDSCAPE=Anza-Landscape-Watermark_b6hq1l|CLOUDINARY_WATERMARK_PORTRAIT=Anza-Potrait-Watermark_ulrtxu|DB_MAX=3|SWAGGER_UI_USERNAME=anza-docs" \
+            --set-env-vars "^|^NODE_ENV=production|APP_ENV=production|PAYMENT_NETWORK=mainnet|PAYMENT_ENABLED=true|PUBLIC_ORIGIN=https://api.anzaltd.com|CORS_ORIGINS=https://studio.anzaltd.com|NOSTR_RELAYS=wss://relay.damus.io,wss://nos.lol,wss://relay.nostr.band|NOSTR_OFFER_KIND=9998|NOSTR_ATTESTOR_PUBKEY=${{ vars.PROD_NOSTR_ATTESTOR_PUBKEY }}|CLOUDINARY_CLOUD_NAME=dgiocioqk|CLOUDINARY_FOLDER=anza/production/videos|CLOUDINARY_WATERMARK_LANDSCAPE=Anza-Landscape-Watermark_b6hq1l|CLOUDINARY_WATERMARK_PORTRAIT=Anza-Potrait-Watermark_ulrtxu|DB_MAX=3|SWAGGER_UI_USERNAME=anza-docs|OFFER_DECLARATION_VERSION=1.1|OFFER_DECLARATION_SHA256=07c641c86ce7719c529ec94c27f31f20258c5f4050c1c4160bedccdc976a1765" \
             --set-secrets "SWAGGER_UI_PASSWORD=le-docs-password:latest,DATABASE_URL=le-database-url:latest,NOSTR_ATTESTOR_PRIVATE_KEY=le-attestor-private-key:latest,LE_ATTESTATION_SECRET=le-attestation-secret:latest,CLOUDINARY_API_KEY=cloudinary-api-key:latest,CLOUDINARY_API_SECRET=cloudinary-api-secret:latest" \
             --quiet
 
+      # The rights declaration (OFFER_DECLARATION_* above) must match the text served at
+      # NEXT_PUBLIC_OFFER_DECLARATION_URL below. Change both together.
       # --- Studio (frontend) ---------------------------------------------------
       - run: |
           docker build -t $REGISTRY/studio:${{ github.sha }} \
@@ -61,6 +63,7 @@ jobs:
             --build-arg NEXT_PUBLIC_ONBOARD_URL=https://app.anzaltd.com/why-onboard \
             --build-arg NEXT_PUBLIC_SIGNUP_URL=https://app.anzaltd.com/onboarding \
             --build-arg NEXT_PUBLIC_SITE_URL=https://studio.anzaltd.com \
+            --build-arg NEXT_PUBLIC_OFFER_DECLARATION_URL=https://app.anzaltd.com/api/legal/offer-rights-declaration/current \
             ./frontend
           docker push $REGISTRY/studio:${{ github.sha }}
       - run: |

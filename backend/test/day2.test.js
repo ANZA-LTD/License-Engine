@@ -23,7 +23,7 @@ const event = () => ({ ...buildOfferEvent({ kind: 9998, creatorPubkey: pubkey, a
 
 // In-memory test double only; production always uses PostgreSQL.
 function setup(verifyEvent = () => true, paymentProvider = null) {
-  const offers = new Map(), requests = new Map(), outbox = [];
+  const offers = new Map(), requests = new Map(), outbox = [], activePurchases = new Set();
   const store = {
     getOffer: async id => offers.get(id),
     saveOfferDocument: async document => {
@@ -40,13 +40,15 @@ function setup(verifyEvent = () => true, paymentProvider = null) {
       const result = await work({
         insertOffer: async offer => offers.set(offer.id, offer),
         getOfferForUpdate: async id => offers.get(id),
+        updateOffer: async offer => offers.set(offer.id, offer),
+        hasActivePurchase: async id => activePurchases.has(id),
         queueOffer: async (offer, signed) => { offers.set(offer.id, offer); outbox.push(signed); }
       });
       requests.set(scope, { digest, result });
       return result;
     }
   };
-  return { offers, outbox, service: createOfferService({ store, verifyEvent, kind: 9998, attestorPubkey, speedWebhookSecret: 'test-webhook-secret', paymentProvider, now: () => 1000 }) };
+  return { offers, outbox, activePurchases, service: createOfferService({ store, verifyEvent, kind: 9998, attestorPubkey, speedWebhookSecret: 'test-webhook-secret', paymentProvider, now: () => 1000 }) };
 }
 const create = service => service.create({ pubkey, body: terms, key: 'create-key-000001', digest: 'create-digest' });
 const publish = (service, id, body = event()) => service.publish({ id, pubkey, body, key: 'publish-key-0001', digest: JSON.stringify(body) });
@@ -65,6 +67,52 @@ test('create validates input, assigns creator, and replays the saved result', as
   const missingContentHash = { ...terms };
   delete missingContentHash.content_sha256;
   await assert.rejects(service.create({ pubkey, body: missingContentHash, key: 'create-key-000002', digest: 'invalid' }), { status: 400 });
+});
+test('a curated license is accepted only when its duration matches the signed day count', async () => {
+  const { service } = setup();
+  const curated = (license, duration) => service.create({ pubkey, body: { ...terms, license, duration },
+    key: `curated-${JSON.stringify(license)}-${JSON.stringify(duration)}`.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 120), digest: JSON.stringify([license, duration]) });
+  const threeYears = { duration: { unit: 'years', count: 3 }, usage: 'all_media', edits: 'standard' };
+  const created = await curated(threeYears, { type: 'fixed', days: 1095 });
+  assert.equal(created.status, 201);
+  assert.deepEqual(created.body.terms.license, threeYears);
+  const months = { duration: { unit: 'months', count: 18 }, usage: 'paid_digital', edits: 'ai_assisted' };
+  assert.equal((await curated(months, { type: 'fixed', days: 540 })).status, 201);
+  const perpetual = { duration: { unit: 'perpetual' }, usage: 'organic_social', edits: 'standard' };
+  assert.equal((await curated(perpetual, { type: 'perpetual' })).status, 201);
+  await assert.rejects(curated(threeYears, { type: 'fixed', days: 30 }), { status: 400 });
+  await assert.rejects(curated(perpetual, { type: 'fixed', days: 30 }), { status: 400 });
+  await assert.rejects(curated({ ...threeYears, duration: { unit: 'years', count: 101 } }, { type: 'fixed', days: 36865 }), { status: 400 });
+  await assert.rejects(curated({ ...threeYears, usage: 'everything' }, { type: 'fixed', days: 1095 }), { status: 400 });
+  await assert.rejects(curated({ ...threeYears, edits: 'anything' }, { type: 'fixed', days: 1095 }), { status: 400 });
+  // Offers signed before curated licenses carry no license object and stay valid.
+  assert.equal((await create(service)).status, 201);
+});
+test('a creator can take a published offer down; it is then unpurchasable but still readable', async () => {
+  const provider = { createInvoice: async () => { throw new Error('must not invoice a withdrawn offer'); } };
+  const { service, offers, activePurchases } = setup(() => true, provider);
+  const withdraw = (id, who = pubkey, key = 'withdraw-key-0001') => service.withdraw({ id, pubkey: who, key, digest: '' });
+  const { body } = await create(service);
+  await assert.rejects(withdraw(body.id), { status: 409, code: 'OFFER_NOT_PUBLISHED' });
+  offers.set(body.id, { ...body, status: 'published', event_id: 'd'.repeat(64) });
+  await assert.rejects(withdraw(body.id, 'f'.repeat(64), 'withdraw-key-0002'), { status: 403 });
+  activePurchases.add(body.id);
+  await assert.rejects(withdraw(body.id, pubkey, 'withdraw-key-0003'), { status: 409, code: 'PURCHASE_IN_PROGRESS' });
+  activePurchases.delete(body.id);
+  const result = await withdraw(body.id, pubkey, 'withdraw-key-0004');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.status, 'withdrawn');
+  assert.equal(result.body.withdrawn_at, 1000);
+  assert.equal((await withdraw(body.id, pubkey, 'withdraw-key-0005')).body.status, 'withdrawn');
+  assert.equal((await service.get(body.id, undefined)).body.status, 'withdrawn');
+  await assert.rejects(service.createPayment(body.id), { status: 404 });
+  const licensed = await service.create({ pubkey, body: terms, key: 'create-key-licensed', digest: 'licensed' });
+  offers.set(licensed.body.id, { ...licensed.body, status: 'licensed', event_id: 'e'.repeat(64), license_event_id: 'f'.repeat(64) });
+  await assert.rejects(withdraw(licensed.body.id, pubkey, 'withdraw-key-0006'), { status: 409, code: 'OFFER_ALREADY_LICENSED' });
+});
+test('withdraw is a creator-authenticated POST route', () => {
+  assert.deepEqual(matchOfferRoute('POST', '/api/offers/abc/withdraw'), { action: 'withdraw', id: 'abc', auth: true });
+  assert.equal(matchOfferRoute('GET', '/api/offers/abc/withdraw'), null);
 });
 test('payment requests a Polar LND invoice at the saved offer price and reuses an unexpired invoice', async () => {
   const invoices = [];
@@ -232,7 +280,8 @@ test('configuration rejects missing keys and insecure non-local relays', () => {
   const mainnetEnv = { ...env, NODE_ENV: 'production', APP_ENV: 'staging', PAYMENT_NETWORK: 'mainnet',
     PUBLIC_ORIGIN: 'https://api.example', NOSTR_RELAYS: 'wss://relay.example',
     NOSTR_ATTESTOR_PUBKEY: stagingPubkey, NOSTR_ATTESTOR_PRIVATE_KEY: nip19.nsecEncode(stagingSecret),
-    SWAGGER_UI_USERNAME: 'docs', SWAGGER_UI_PASSWORD: 'random-local-test-password-12345' };
+    SWAGGER_UI_USERNAME: 'docs', SWAGGER_UI_PASSWORD: 'random-local-test-password-12345',
+    LE_ATTESTATION_SECRET: 'test-attestation-secret-0123456789' };
   assert.equal(readConfig(mainnetEnv).paymentEnabled, false);
   assert.equal(readConfig(mainnetEnv).paymentImplementation, 'lnurl-zap');
   assert.throws(() => readConfig({ ...mainnetEnv,

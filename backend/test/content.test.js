@@ -70,7 +70,8 @@ function setup({ verifyEvent = () => true, paymentProvider = null, media = cloud
     content: createContentService({ store, cloudinary: media, now: () => 1000 })
   };
 }
-const offerSummaryRow = offer => ({ id: offer.id, status: offer.status, amount_sats: offer.terms.amount_sats, created_at: offer.created_at });
+const offerSummaryRow = offer => ({ id: offer.id, status: offer.status, amount_sats: offer.terms.amount_sats,
+  duration: offer.terms.duration, license: offer.terms.license ?? null, created_at: offer.created_at });
 
 // Every request needs its own idempotency key, otherwise the store replays the
 // first response instead of running the work.
@@ -273,12 +274,15 @@ test('the creator library reports the authoritative offer relationship for each 
   const withOffer = await upload(content, creator);
   const without = await upload(content, creator, { public_id: `${FOLDER}/bare` });
   const created = await service.create({ pubkey: creator, key: 'offer-key-0001', digest: 'o1', body: {
-    video_id: withOffer.video.id, brand: 'Acme', lightning_address: 'creator@example.org', amount_sats: 5000, usage_rights: 'Social use', duration: { type: 'fixed', days: 30 } } });
+    video_id: withOffer.video.id, brand: 'Acme', lightning_address: 'creator@example.org', amount_sats: 5000, usage_rights: 'Social use', duration: { type: 'fixed', days: 30 },
+    license: { duration: { unit: 'days', count: 30 }, usage: 'organic_social', edits: 'standard' } } });
   offers.set(created.body.id, { ...created.body, status: 'published' });
   const library = await content.listMine({ pubkey: creator });
   const linked = library.body.videos.find(entry => entry.video.id === withOffer.video.id);
   const bare = library.body.videos.find(entry => entry.video.id === without.video.id);
-  assert.deepEqual(linked.offers, [{ offer_id: created.body.id, status: 'published', price_sats: 5000, price: null, created_at: 1000 }]);
+  assert.deepEqual(linked.offers, [{ offer_id: created.body.id, status: 'published', price_sats: 5000, price: null,
+    license_duration: { type: 'fixed', days: 30 },
+    license: { duration: { unit: 'days', count: 30 }, usage: 'organic_social', edits: 'standard' }, created_at: 1000 }]);
   assert.deepEqual(bare.offers, []);
 });
 
@@ -299,6 +303,8 @@ test('discovery returns only published offers and never the unrestricted origina
     video_id: video.id, brand: 'Acme', lightning_address: 'creator@example.org', amount_sats: 1, usage_rights: 'x', duration: { type: 'perpetual' } } });
   offers.set(other.body.id, { ...other.body, status: 'licensed' });
   offers.set('draft-only', { ...other.body, id: 'draft-only', status: 'draft' });
+  // A withdrawn (taken down) offer is no longer listed either.
+  offers.set('taken-down', { ...other.body, id: 'taken-down', status: 'withdrawn' });
 
   const { status, body } = await service.discover();
   assert.equal(status, 200);
@@ -310,6 +316,8 @@ test('discovery returns only published offers and never the unrestricted origina
   assert.equal(listing.price_sats, 5000);
   assert.equal(listing.creator_public_key, creator);
   assert.deepEqual(listing.license_duration, { type: 'fixed', days: 30 });
+  assert.equal(listing.license, null);
+  assert.equal(listing.usage_rights, 'Social use');
   assert.equal(listing.duration_seconds, 45);
   // Watermarked preview and a server-built thumbnail, never the original.
   assert.ok(listing.preview_url.includes('l_text:'));
